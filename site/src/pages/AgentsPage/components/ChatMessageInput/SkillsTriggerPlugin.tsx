@@ -12,9 +12,8 @@ import {
 	type NodeKey,
 } from "lexical";
 import { useEffect, useEffectEvent, useRef } from "react";
-import type * as TypesGen from "#/api/typesGenerated";
 import { parsePersonalSkillTrigger } from "../../utils/personalSkills";
-import type { CaretAnchorRect } from "./PersonalSkillsTriggerMenu";
+import type { CaretAnchorRect, SkillMenuItem } from "./SkillsTriggerMenu";
 
 export type ActiveSkillsTrigger = {
 	nodeKey: NodeKey;
@@ -30,11 +29,11 @@ type DismissedSkillsTrigger = Pick<
 
 type SkillsTriggerPluginProps = {
 	open: boolean;
-	skills: readonly TypesGen.UserSkillMetadata[];
+	skills: readonly SkillMenuItem[];
 	selectedIndex: number;
 	onSelectedIndexChange: (index: number) => void;
 	onTriggerChange: (trigger: ActiveSkillsTrigger | null) => void;
-	onSkillSelect: (skill: TypesGen.UserSkillMetadata) => void;
+	onSkillSelect: (skill: SkillMenuItem) => void;
 };
 
 const currentCaretRect = (): CaretAnchorRect | null => {

@@ -14,15 +14,19 @@ export type PersonalSkillFormValues = {
 	body: string;
 };
 
-type RankedPersonalSkill = {
-	skill: TypesGen.UserSkillMetadata;
+type SkillSearchMetadata = {
+	name: string;
+	description: string;
+};
+
+type RankedSkill<T extends SkillSearchMetadata> = {
+	skill: T;
 	rank: number;
 	index: number;
 };
 
-export const personalSkillTriggerText = (
-	skill: TypesGen.UserSkillMetadata,
-): string => `/${skill.name}`;
+export const personalSkillTriggerText = (skill: { name: string }): string =>
+	`/${skill.name}`;
 
 type PersonalSkillTriggerMatch = {
 	slashOffset: number;
@@ -47,20 +51,20 @@ export const isPersonalSkillTriggerToken = (token: string): boolean =>
 	/^\/\S*$/.test(token);
 
 /**
- * Filters personal skills by name and description. Matches are ranked by
- * name prefix, name substring, then description substring.
+ * Filters skills by name and description. Matches are ranked by name prefix,
+ * name substring, then description substring.
  */
-export const filterPersonalSkills = (
-	skills: readonly TypesGen.UserSkillMetadata[],
+export const filterSkillsByQuery = <T extends SkillSearchMetadata>(
+	skills: readonly T[],
 	query: string,
-): TypesGen.UserSkillMetadata[] => {
+): T[] => {
 	const normalizedQuery = query.toLocaleLowerCase("en-US");
 	if (!normalizedQuery) {
 		return skills.toSorted((a, b) => a.name.localeCompare(b.name, "en-US"));
 	}
 
 	return skills
-		.map((skill, index): RankedPersonalSkill => {
+		.map((skill, index): RankedSkill<T> => {
 			const name = skill.name.toLocaleLowerCase("en-US");
 			const description = skill.description.toLocaleLowerCase("en-US");
 			let rank = Number.POSITIVE_INFINITY;
@@ -84,6 +88,11 @@ export const filterPersonalSkills = (
 		})
 		.map(({ skill }) => skill);
 };
+
+export const filterPersonalSkills = (
+	skills: readonly TypesGen.UserSkillMetadata[],
+	query: string,
+): TypesGen.UserSkillMetadata[] => filterSkillsByQuery(skills, query);
 
 class PersonalSkillMarkdownError extends Error {}
 
