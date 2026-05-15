@@ -20,6 +20,7 @@ import {
 	chatDebugRunsKey,
 	chatDiffContentsKey,
 	chatKey,
+	chatMatchesInfiniteChatsFilters,
 	chatMessagesKey,
 	chatSearch,
 	chatsKey,
@@ -27,16 +28,20 @@ import {
 	createChatMessage,
 	deleteChatQueuedMessage,
 	editChatMessage,
+	findChatInInfiniteChatsCaches,
 	infiniteChats,
 	interruptChat,
 	invalidateChatListQueries,
+	invalidateChatListQueriesWhere,
 	mergeWatchedChatIntoCaches,
 	mergeWatchedChatSummary,
 	paginatedChatCostUsers,
 	pinChat,
+	prependRootChatToMatchingCaches,
 	promoteChatQueuedMessage,
 	proposeChatTitle,
 	regenerateChatTitle,
+	removeChatFromChatStatusFilteredCaches,
 	removeChildFromParentInCache,
 	reorderPinnedChat,
 	setChatGroupRole,
@@ -73,9 +78,13 @@ vi.mock("#/api/api", () => ({
 	},
 }));
 
-// The infinite query key used by useInfiniteQuery(infiniteChats())
-// is [...chatsKey, undefined] = ["chats", undefined].
-const infiniteChatsTestKey = [...chatsKey, undefined];
+type InfiniteChatsTestOptions = Parameters<typeof infiniteChats>[0];
+
+// Derive test keys from the query factory so key normalization changes stay in sync.
+const getInfiniteChatsTestKey = (opts?: InfiniteChatsTestOptions) =>
+	infiniteChats(opts).queryKey;
+
+const infiniteChatsTestKey = getInfiniteChatsTestKey();
 
 type InfiniteData = {
 	pages: TypesGen.Chat[][];
@@ -86,8 +95,9 @@ type InfiniteData = {
 const seedInfiniteChats = (
 	queryClient: QueryClient,
 	chats: TypesGen.Chat[],
+	opts?: InfiniteChatsTestOptions,
 ) => {
-	queryClient.setQueryData<InfiniteData>(infiniteChatsTestKey, {
+	queryClient.setQueryData<InfiniteData>(getInfiniteChatsTestKey(opts), {
 		pages: [chats],
 		pageParams: [0],
 	});
@@ -96,8 +106,11 @@ const seedInfiniteChats = (
 /** Read chats back from the infinite query cache. */
 const readInfiniteChats = (
 	queryClient: QueryClient,
+	opts?: InfiniteChatsTestOptions,
 ): TypesGen.Chat[] | undefined => {
-	const data = queryClient.getQueryData<InfiniteData>(infiniteChatsTestKey);
+	const data = queryClient.getQueryData<InfiniteData>(
+		getInfiniteChatsTestKey(opts),
+	);
 	return data?.pages.flat();
 };
 
@@ -191,7 +204,7 @@ describe("invalidateChatListQueries", () => {
 
 		// Sidebar queries.
 		queryClient.setQueryData(chatsKey, [makeChat(chatId)]);
-		queryClient.setQueryData([...chatsKey, { archived: false }], {
+		queryClient.setQueryData(getInfiniteChatsTestKey({ archived: false }), {
 			pages: [[makeChat(chatId)]],
 			pageParams: [0],
 		});
@@ -212,7 +225,7 @@ describe("invalidateChatListQueries", () => {
 			"flat chats should be invalidated",
 		).toBe(true);
 		expect(
-			queryClient.getQueryState([...chatsKey, { archived: false }])
+			queryClient.getQueryState(getInfiniteChatsTestKey({ archived: false }))
 				?.isInvalidated,
 			"infinite chats should be invalidated",
 		).toBe(true);
@@ -240,7 +253,7 @@ describe("invalidateChatListQueries", () => {
 	it("invalidates the infinite query with undefined opts", async () => {
 		const queryClient = createTestQueryClient();
 
-		queryClient.setQueryData([...chatsKey, undefined], {
+		queryClient.setQueryData(getInfiniteChatsTestKey(), {
 			pages: [[makeChat("chat-1")]],
 			pageParams: [0],
 		});
@@ -248,7 +261,7 @@ describe("invalidateChatListQueries", () => {
 		await invalidateChatListQueries(queryClient);
 
 		expect(
-			queryClient.getQueryState([...chatsKey, undefined])?.isInvalidated,
+			queryClient.getQueryState(getInfiniteChatsTestKey())?.isInvalidated,
 			"infinite chats with undefined opts should be invalidated",
 		).toBe(true);
 	});
@@ -272,6 +285,163 @@ describe("invalidateChatListQueries", () => {
 			queryClient.getQueryState(chatMessagesKey(otherChatId))?.isInvalidated,
 			"other chat's chatMessagesKey should NOT be invalidated",
 		).not.toBe(true);
+	});
+
+	it("findChatInInfiniteChatsCaches scans every cached list query", () => {
+		const queryClient = createTestQueryClient();
+		const target = makeChat("chat-target");
+
+		seedInfiniteChats(queryClient, [makeChat("chat-default")]);
+		seedInfiniteChats(queryClient, [target], {
+			archived: false,
+			prStatuses: ["open"],
+			chatStatus: "unread",
+		});
+
+		expect(findChatInInfiniteChatsCaches(queryClient, target.id)).toEqual(
+			target,
+		);
+	});
+
+	it("chat status filtered list queries are invalidated when membership can change", async () => {
+		const queryClient = createTestQueryClient();
+
+		seedInfiniteChats(queryClient, [makeChat("chat-default")]);
+		seedInfiniteChats(queryClient, [makeChat("chat-unread")], {
+			archived: false,
+			chatStatus: "unread",
+		});
+		seedInfiniteChats(queryClient, [makeChat("chat-pr")], {
+			archived: false,
+			prStatuses: ["open"],
+		});
+
+		await invalidateChatListQueriesWhere(
+			queryClient,
+			(filters) => filters?.chatStatus === "unread",
+		);
+
+		expect(
+			queryClient.getQueryState(
+				getInfiniteChatsTestKey({ archived: false, chatStatus: "unread" }),
+			)?.isInvalidated,
+		).toBe(true);
+		expect(
+			queryClient.getQueryState(infiniteChatsTestKey)?.isInvalidated,
+		).not.toBe(true);
+		expect(
+			queryClient.getQueryState(
+				getInfiniteChatsTestKey({ archived: false, prStatuses: ["open"] }),
+			)?.isInvalidated,
+		).not.toBe(true);
+	});
+
+	it("prepends new root chats only to unfiltered matching list caches", () => {
+		const queryClient = createTestQueryClient();
+		const activeChat = makeChat("active-created", { archived: false });
+
+		seedInfiniteChats(queryClient, [makeChat("active-existing")], {
+			archived: false,
+		});
+		seedInfiniteChats(queryClient, [makeChat("archived-existing")], {
+			archived: true,
+		});
+		seedInfiniteChats(queryClient, [makeChat("unread-existing")], {
+			archived: false,
+			chatStatus: "unread",
+		});
+
+		prependRootChatToMatchingCaches(queryClient, activeChat);
+
+		expect(readInfiniteChats(queryClient, { archived: false })?.[0]).toEqual(
+			activeChat,
+		);
+		expect(readInfiniteChats(queryClient, { archived: true })).toHaveLength(1);
+		expect(
+			readInfiniteChats(queryClient, {
+				archived: false,
+				chatStatus: "unread",
+			}),
+		).toHaveLength(1);
+	});
+
+	it("watched chat status changes remove stale unread cache membership", async () => {
+		const queryClient = createTestQueryClient();
+		const chat = makeChat("status-changing", { has_unread: true });
+
+		seedInfiniteChats(queryClient, [chat], {
+			archived: false,
+			chatStatus: "unread",
+		});
+		seedInfiniteChats(queryClient, [makeChat("read-existing")], {
+			archived: false,
+			chatStatus: "read",
+		});
+
+		removeChatFromChatStatusFilteredCaches(queryClient, chat.id, "unread");
+		await invalidateChatListQueriesWhere(
+			queryClient,
+			(filters) => filters?.chatStatus === "read",
+		);
+
+		expect(
+			readInfiniteChats(queryClient, {
+				archived: false,
+				chatStatus: "unread",
+			}),
+		).toEqual([]);
+		expect(
+			queryClient.getQueryState(
+				getInfiniteChatsTestKey({ archived: false, chatStatus: "read" }),
+			)?.isInvalidated,
+		).toBe(true);
+	});
+
+	it("pr filtered list queries are invalidated on diff_status_change for root chats", async () => {
+		const queryClient = createTestQueryClient();
+
+		seedInfiniteChats(queryClient, [makeChat("chat-default")]);
+		seedInfiniteChats(queryClient, [makeChat("chat-pr")], {
+			archived: false,
+			prStatuses: ["draft", "open"],
+		});
+
+		await invalidateChatListQueriesWhere(
+			queryClient,
+			(filters) => (filters?.prStatuses?.length ?? 0) > 0,
+		);
+
+		expect(
+			queryClient.getQueryState(
+				getInfiniteChatsTestKey({
+					archived: false,
+					prStatuses: ["draft", "open"],
+				}),
+			)?.isInvalidated,
+		).toBe(true);
+		expect(
+			queryClient.getQueryState(infiniteChatsTestKey)?.isInvalidated,
+		).not.toBe(true);
+	});
+});
+
+describe("chatMatchesInfiniteChatsFilters", () => {
+	it("matches unread and read root chat status filters", () => {
+		const unreadChat = makeChat("unread", { has_unread: true });
+		const readChat = makeChat("read", { has_unread: false });
+
+		expect(
+			chatMatchesInfiniteChatsFilters(unreadChat, { chatStatus: "unread" }),
+		).toBe(true);
+		expect(
+			chatMatchesInfiniteChatsFilters(readChat, { chatStatus: "unread" }),
+		).toBe(false);
+		expect(
+			chatMatchesInfiniteChatsFilters(readChat, { chatStatus: "read" }),
+		).toBe(true);
+		expect(
+			chatMatchesInfiniteChatsFilters(unreadChat, { chatStatus: "read" }),
+		).toBe(false);
 	});
 });
 
@@ -542,7 +712,7 @@ describe("pinChat optimistic update", () => {
 			makeChat(chatId),
 			makeChat("chat-pinned-2", { pin_order: 2 }),
 		]);
-		queryClient.setQueryData([...chatsKey, { archived: true }], {
+		queryClient.setQueryData(getInfiniteChatsTestKey({ archived: true }), {
 			pages: [[makeChat("chat-pinned-archived", { pin_order: 4 })]],
 			pageParams: [0],
 		});
@@ -797,7 +967,7 @@ describe("mutation invalidation scope", () => {
 	 *  observed on the /agents/:id detail page. */
 	const seedAllActiveQueries = (queryClient: QueryClient, chatId: string) => {
 		// Infinite sidebar list: ["chats", { archived: false }]
-		queryClient.setQueryData([...chatsKey, { archived: false }], {
+		queryClient.setQueryData(getInfiniteChatsTestKey({ archived: false }), {
 			pages: [[makeChat(chatId)]],
 			pageParams: [0],
 		});
@@ -1374,7 +1544,10 @@ describe("mutation invalidation scope", () => {
 
 			for (const { label, key } of [
 				{ label: "flat chats", key: chatsKey },
-				{ label: "infinite chats", key: [...chatsKey, { archived: false }] },
+				{
+					label: "infinite chats",
+					key: getInfiniteChatsTestKey({ archived: false }),
+				},
 				{ label: "chat detail", key: chatKey(chatId) },
 				{ label: "messages", key: chatMessagesKey(chatId) },
 				...unrelatedKeys(chatId),
@@ -1404,7 +1577,7 @@ describe("mutation invalidation scope", () => {
 			"flat chats should be invalidated",
 		).toBe(true);
 		expect(
-			queryClient.getQueryState([...chatsKey, { archived: false }])
+			queryClient.getQueryState(getInfiniteChatsTestKey({ archived: false }))
 				?.isInvalidated,
 			"infinite chats should be invalidated",
 		).toBe(true);
@@ -1518,6 +1691,69 @@ describe("infiniteChats", () => {
 				limit: PAGE_LIMIT,
 				offset: PAGE_LIMIT * 2,
 			});
+		});
+
+		it("builds q from archived, prStatuses, and chatStatus", async () => {
+			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
+			const { queryFn } = infiniteChats({
+				archived: true,
+				prStatuses: ["merged", "draft", "open"],
+				chatStatus: "unread",
+			});
+
+			await queryFn({ pageParam: 0 });
+
+			expect(API.experimental.getChats).toHaveBeenCalledWith({
+				limit: PAGE_LIMIT,
+				offset: 0,
+				q: "archived:true pr_status:draft,open,merged has_unread:true",
+			});
+		});
+
+		it("builds q for read chatStatus", async () => {
+			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
+			const { queryFn } = infiniteChats({
+				chatStatus: "read",
+			});
+
+			await queryFn({ pageParam: 0 });
+
+			expect(API.experimental.getChats).toHaveBeenCalledWith({
+				limit: PAGE_LIMIT,
+				offset: 0,
+				q: "has_unread:false",
+			});
+		});
+
+		it("uses a stable key for equivalent pr_status orderings", () => {
+			const first = infiniteChats({
+				archived: false,
+				prStatuses: ["merged", "draft", "open", "draft"],
+			}).queryKey;
+			const second = infiniteChats({
+				archived: false,
+				prStatuses: ["open", "merged", "draft"],
+			}).queryKey;
+
+			expect(first).toEqual(second);
+		});
+
+		it("does not include groupBy in the query key", () => {
+			expect(
+				infiniteChats({
+					archived: false,
+					prStatuses: ["open"],
+					chatStatus: "unread",
+					groupBy: "date",
+				}).queryKey,
+			).toEqual(
+				infiniteChats({
+					archived: false,
+					prStatuses: ["open"],
+					chatStatus: "unread",
+					groupBy: "chat_status",
+				}).queryKey,
+			);
 		});
 
 		it("throws when pageParam is not a number", () => {

@@ -18,14 +18,17 @@ import {
 	chatModelConfigs,
 	chatModels,
 	chatsByWorkspaceKeyPrefix,
+	findChatInInfiniteChatsCaches,
+	type InfiniteChatsFilters,
 	infiniteChats,
 	invalidateChatListQueries,
+	invalidateChatListQueriesWhere,
 	mergeWatchedChatIntoCaches,
 	pinChat,
-	prependToInfiniteChatsCache,
+	prependRootChatToMatchingCaches,
 	proposeChatTitle,
-	readInfiniteChatsCache,
 	regenerateChatTitle,
+	removeChatFromChatStatusFilteredCaches,
 	removeChildFromParentInCache,
 	reorderPinnedChat,
 	unarchiveChat,
@@ -49,9 +52,9 @@ import {
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { AgentsPageView } from "./AgentsPageView";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { useAgentSidebarFilters } from "./hooks/useAgentSidebarFilters";
 import { useAgentsPageKeybindings } from "./hooks/useAgentsPageKeybindings";
 import { useAgentsPWA } from "./hooks/useAgentsPWA";
-import { useArchivedFilterParam } from "./hooks/useArchivedFilterParam";
 import {
 	archiveChatAndDeleteWorkspace,
 	resolveArchiveAndDeleteAction,
@@ -67,6 +70,34 @@ import {
 
 export type { AgentsOutletContext } from "./AgentsPageView";
 
+const CHAT_STATUS_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>(
+	["action_required", "created", "status_change"],
+);
+
+const filterMatchesKnownArchiveState = (
+	filters: InfiniteChatsFilters | undefined,
+	chat: TypesGen.Chat,
+): boolean => {
+	return filters?.archived === undefined || filters.archived === chat.archived;
+};
+
+const shouldInvalidateChatStatusFilters = (
+	chat: TypesGen.Chat,
+	eventKind: TypesGen.ChatWatchEventKind,
+): boolean => {
+	if (chat.parent_chat_id) {
+		return false;
+	}
+	return CHAT_STATUS_MEMBERSHIP_EVENT_KINDS.has(eventKind);
+};
+
+const shouldInvalidatePRFilters = (
+	chat: TypesGen.Chat,
+	eventKind: TypesGen.ChatWatchEventKind,
+): boolean => {
+	return !chat.parent_chat_id && eventKind === "diff_status_change";
+};
+
 const AgentsPage: FC = () => {
 	useAgentsPWA();
 	const queryClient = useQueryClient();
@@ -78,7 +109,8 @@ const AgentsPage: FC = () => {
 	const organizationName = getDefaultOrganizationName(organizations);
 	const isAgentsAdmin = permissions.editDeploymentConfig;
 
-	const [archivedFilter, setArchivedFilter] = useArchivedFilterParam();
+	const [sidebarFilters, setSidebarFilters, clearSidebarFilters] =
+		useAgentSidebarFilters();
 	const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
 
 	// The global CSS sets scrollbar-gutter: stable on <html> to prevent
@@ -125,7 +157,14 @@ const AgentsPage: FC = () => {
 	}, []);
 
 	const chatsQuery = useInfiniteQuery(
-		infiniteChats({ archived: archivedFilter === "archived" }),
+		infiniteChats({
+			archived: sidebarFilters.archived === "archived",
+			prStatuses: sidebarFilters.prStatuses,
+			chatStatus:
+				sidebarFilters.chatStatus === "all"
+					? undefined
+					: sidebarFilters.chatStatus,
+		}),
 	);
 	// Model queries are kept here for the sidebar, which displays
 	// model info alongside each chat. Child routes that need models
@@ -367,9 +406,7 @@ const AgentsPage: FC = () => {
 						],
 						queryFn: () => API.getWorkspaceBuilds(workspaceId),
 					}),
-				() =>
-					readInfiniteChatsCache(queryClient)?.find((c) => c.id === chatId)
-						?.created_at,
+				() => findChatInInfiniteChatsCaches(queryClient, chatId)?.created_at,
 			);
 			if (action === "proceed") {
 				archiveAndDeleteMutation.mutate(
@@ -511,6 +548,11 @@ const AgentsPage: FC = () => {
 			});
 			return changed ? next : chats;
 		});
+		removeChatFromChatStatusFilteredCaches(queryClient, agentId, "unread");
+		void invalidateChatListQueriesWhere(
+			queryClient,
+			(filters) => filters?.chatStatus === "read",
+		);
 	}, [agentId, queryClient]);
 	useEffect(() => {
 		return createReconnectingWebSocket({
@@ -524,13 +566,11 @@ const AgentsPage: FC = () => {
 					}
 					const chatEvent = event.parsedMessage;
 					const updatedChat = chatEvent.chat;
-					// Read the previous status from the infinite chat list
-					// cache before we write the update below. The per-chat
-					// query cache (chatKey) only exists for chats the user
-					// has opened, so reading from the list cache ensures
-					// prevStatus is available for background agents too.
-					const prevStatus = readInfiniteChatsCache(queryClient)?.find(
-						(c) => c.id === updatedChat.id,
+					// Read the previous status from the cached root lists
+					// before we write the update below.
+					const prevStatus = findChatInInfiniteChatsCaches(
+						queryClient,
+						updatedChat.id,
 					)?.status;
 					// Only play the chime for top-level chats, not sub-agents.
 					if (!updatedChat.parent_chat_id) {
@@ -592,11 +632,6 @@ const AgentsPage: FC = () => {
 						});
 					}
 
-					// For "created" events, use a cross-page existence
-					// check and prepend only to the first page.
-					// updateInfiniteChatsCache runs the updater per
-					// page, so a naive prepend would duplicate the
-					// chat into every loaded page.
 					if (chatEvent.kind === "created") {
 						if (updatedChat.parent_chat_id) {
 							// Child chat: add to its parent's children
@@ -608,13 +643,54 @@ const AgentsPage: FC = () => {
 								updatedChat.parent_chat_id,
 							);
 						} else {
-							prependToInfiniteChatsCache(queryClient, updatedChat);
+							prependRootChatToMatchingCaches(queryClient, updatedChat);
+							void invalidateChatListQueriesWhere(queryClient, (filters) => {
+								if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
+									return false;
+								}
+								return (
+									(filters?.prStatuses?.length ?? 0) > 0 ||
+									filters?.chatStatus !== undefined
+								);
+							});
 						}
 					} else {
 						mergeWatchedChatIntoCaches(queryClient, updatedChat, {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIDRef.current,
 						});
+						if (shouldInvalidatePRFilters(updatedChat, chatEvent.kind)) {
+							void invalidateChatListQueriesWhere(queryClient, (filters) => {
+								if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
+									return false;
+								}
+								return (filters?.prStatuses?.length ?? 0) > 0;
+							});
+						}
+						if (
+							shouldInvalidateChatStatusFilters(updatedChat, chatEvent.kind)
+						) {
+							if (updatedChat.id === activeChatIDRef.current) {
+								removeChatFromChatStatusFilteredCaches(
+									queryClient,
+									updatedChat.id,
+									"unread",
+								);
+								void invalidateChatListQueriesWhere(queryClient, (filters) => {
+									if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
+										return false;
+									}
+									return filters?.chatStatus === "read";
+								});
+							} else {
+								void invalidateChatListQueriesWhere(queryClient, (filters) => {
+									if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
+										return false;
+									}
+									return filters?.chatStatus !== undefined;
+								});
+							}
+						}
 					}
 				});
 				return ws;
@@ -684,8 +760,9 @@ const AgentsPage: FC = () => {
 				hasNextPage={chatsQuery.hasNextPage}
 				onLoadMore={() => void chatsQuery.fetchNextPage()}
 				isFetchingNextPage={chatsQuery.isFetchingNextPage}
-				archivedFilter={archivedFilter}
-				onArchivedFilterChange={setArchivedFilter}
+				sidebarFilters={sidebarFilters}
+				onSidebarFiltersChange={setSidebarFilters}
+				onClearSidebarFilters={clearSidebarFilters}
 			/>
 			<ConfirmDialog
 				open={pendingArchiveChatId !== null}
