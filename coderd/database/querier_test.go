@@ -14605,3 +14605,394 @@ func TestSoftDeleteWorkspaceAgentsByWorkspaceID(t *testing.T) {
 	err = db.SoftDeleteWorkspaceAgentsByWorkspaceID(ctx, wsEmpty)
 	require.NoError(t, err)
 }
+
+type chatWorkerQueryHarness struct {
+	ctx   context.Context
+	db    database.Store
+	rawDB *sql.DB
+	user  database.User
+	org   database.Organization
+	model database.ChatModelConfig
+}
+
+func newChatWorkerQueryHarness(t *testing.T) *chatWorkerQueryHarness {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, rawDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		UserID:         user.ID,
+		OrganizationID: org.ID,
+	})
+	dbgen.ChatProvider(t, db, database.ChatProvider{
+		Provider:    "openai",
+		DisplayName: "OpenAI",
+	})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Provider: "openai",
+		Model:    "test-model",
+	})
+	return &chatWorkerQueryHarness{
+		ctx:   ctx,
+		db:    db,
+		rawDB: rawDB,
+		user:  user,
+		org:   org,
+		model: model,
+	}
+}
+
+func (h *chatWorkerQueryHarness) createChat(t *testing.T, title string, status database.ChatStatus, createdAt time.Time) database.Chat {
+	t.Helper()
+	chat := dbgen.Chat(t, h.db, database.Chat{
+		OrganizationID:    h.org.ID,
+		OwnerID:           h.user.ID,
+		LastModelConfigID: h.model.ID,
+		Title:             title,
+		Status:            status,
+		ClientType:        database.ChatClientTypeApi,
+	})
+	if !createdAt.IsZero() {
+		h.setChatTimes(t, chat.ID, createdAt, createdAt)
+	}
+	return h.mustGetChat(t, chat.ID)
+}
+
+func (h *chatWorkerQueryHarness) createChildChat(t *testing.T, title string, root database.Chat, createdAt time.Time) database.Chat {
+	t.Helper()
+	chat := dbgen.Chat(t, h.db, database.Chat{
+		OrganizationID:    h.org.ID,
+		OwnerID:           h.user.ID,
+		LastModelConfigID: h.model.ID,
+		Title:             title,
+		Status:            database.ChatStatusWaiting,
+		ClientType:        database.ChatClientTypeApi,
+		ParentChatID:      uuid.NullUUID{UUID: root.ID, Valid: true},
+		RootChatID:        uuid.NullUUID{UUID: root.ID, Valid: true},
+	})
+	if !createdAt.IsZero() {
+		h.setChatTimes(t, chat.ID, createdAt, createdAt)
+	}
+	return h.mustGetChat(t, chat.ID)
+}
+
+func (h *chatWorkerQueryHarness) mustGetChat(t *testing.T, id uuid.UUID) database.Chat {
+	t.Helper()
+	chat, err := h.db.GetChatByID(h.ctx, id)
+	require.NoError(t, err)
+	return chat
+}
+
+func (h *chatWorkerQueryHarness) setChatTimes(t *testing.T, id uuid.UUID, createdAt time.Time, updatedAt time.Time) {
+	t.Helper()
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET created_at = $1, updated_at = $2
+		WHERE id = $3
+	`, createdAt, updatedAt, id)
+	require.NoError(t, err)
+}
+
+func (h *chatWorkerQueryHarness) setChatArchived(t *testing.T, id uuid.UUID, archived bool) {
+	t.Helper()
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET archived = $1
+		WHERE id = $2
+	`, archived, id)
+	require.NoError(t, err)
+}
+
+func (h *chatWorkerQueryHarness) setChatPinOrder(t *testing.T, id uuid.UUID, pinOrder int32) {
+	t.Helper()
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET pin_order = $1
+		WHERE id = $2
+	`, pinOrder, id)
+	require.NoError(t, err)
+}
+
+func (h *chatWorkerQueryHarness) setChatOwner(t *testing.T, id uuid.UUID, workerID uuid.NullUUID, runnerID uuid.NullUUID) {
+	t.Helper()
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET worker_id = $1, runner_id = $2
+		WHERE id = $3
+	`, workerID, runnerID, id)
+	require.NoError(t, err)
+}
+
+func (h *chatWorkerQueryHarness) setHeartbeatAge(t *testing.T, chatID uuid.UUID, runnerID uuid.UUID, age time.Duration) {
+	t.Helper()
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chat_heartbeats
+		SET heartbeat_at = NOW() - ($3::bigint * INTERVAL '1 microsecond')
+		WHERE chat_id = $1 AND runner_id = $2
+	`, chatID, runnerID, age.Microseconds())
+	require.NoError(t, err)
+}
+
+func (h *chatWorkerQueryHarness) insertMessageAt(t *testing.T, chatID uuid.UUID, createdAt time.Time) {
+	t.Helper()
+	msg := dbgen.ChatMessage(t, h.db, database.ChatMessage{
+		ChatID:        chatID,
+		CreatedBy:     uuid.NullUUID{UUID: h.user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: h.model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+	})
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chat_messages
+		SET created_at = $1
+		WHERE id = $2
+	`, createdAt, msg.ID)
+	require.NoError(t, err)
+}
+
+func chatWorkerCandidateIDs(rows []database.GetChatWorkerAcquisitionCandidatesRow) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
+}
+
+func autoArchiveCandidateIDs(rows []database.GetAutoArchiveInactiveChatCandidatesRow) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
+}
+
+func TestGetChatWorkerAcquisitionCandidates_UnownedRunnable(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	running := h.createChat(t, "running", database.ChatStatusRunning, time.Time{})
+	interrupting := h.createChat(t, "interrupting", database.ChatStatusInterrupting, time.Time{})
+	requiresAction := h.createChat(t, "requires-action", database.ChatStatusRequiresAction, time.Time{})
+	workerOnly := h.createChat(t, "worker-without-runner", database.ChatStatusRunning, time.Time{})
+	h.setChatOwner(t, workerOnly.ID,
+		uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		uuid.NullUUID{})
+
+	rows, err := h.db.GetChatWorkerAcquisitionCandidates(h.ctx, database.GetChatWorkerAcquisitionCandidatesParams{
+		StaleSeconds: 30,
+		LimitCount:   10,
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{running.ID, interrupting.ID, requiresAction.ID, workerOnly.ID}, chatWorkerCandidateIDs(rows))
+	for _, row := range rows {
+		require.True(t, row.HeartbeatStale, "missing heartbeat should report stale for %s", row.ID)
+	}
+}
+
+func TestGetChatWorkerAcquisitionCandidates_StaleHeartbeat(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	staleRunner := uuid.New()
+	freshRunner := uuid.New()
+	staleChat := h.createChat(t, "stale", database.ChatStatusRunning, time.Time{})
+	freshChat := h.createChat(t, "fresh", database.ChatStatusRunning, time.Time{})
+	h.setChatOwner(t, staleChat.ID,
+		uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		uuid.NullUUID{UUID: staleRunner, Valid: true})
+	h.setChatOwner(t, freshChat.ID,
+		uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		uuid.NullUUID{UUID: freshRunner, Valid: true})
+	require.NoError(t, h.db.UpsertChatHeartbeats(h.ctx, database.UpsertChatHeartbeatsParams{
+		ChatIds:   []uuid.UUID{staleChat.ID, freshChat.ID},
+		RunnerIds: []uuid.UUID{staleRunner, freshRunner},
+	}))
+	h.setHeartbeatAge(t, staleChat.ID, staleRunner, time.Hour)
+
+	rows, err := h.db.GetChatWorkerAcquisitionCandidates(h.ctx, database.GetChatWorkerAcquisitionCandidatesParams{
+		StaleSeconds: 30,
+		LimitCount:   10,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{staleChat.ID}, chatWorkerCandidateIDs(rows))
+	require.True(t, rows[0].CurrentHeartbeatAt.Valid)
+	require.True(t, rows[0].HeartbeatStale)
+}
+
+func TestGetChatWorkerAcquisitionCandidates_MissingHeartbeat(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	runner := uuid.New()
+	chat := h.createChat(t, "missing-heartbeat", database.ChatStatusRunning, time.Time{})
+	h.setChatOwner(t, chat.ID,
+		uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		uuid.NullUUID{UUID: runner, Valid: true})
+
+	rows, err := h.db.GetChatWorkerAcquisitionCandidates(h.ctx, database.GetChatWorkerAcquisitionCandidatesParams{
+		StaleSeconds: 30,
+		LimitCount:   10,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{chat.ID}, chatWorkerCandidateIDs(rows))
+	require.False(t, rows[0].CurrentHeartbeatAt.Valid)
+	require.True(t, rows[0].HeartbeatStale)
+}
+
+func TestGetChatWorkerAcquisitionCandidates_ExcludesIdleErrorArchivedAndLegacyStatuses(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	_ = h.createChat(t, "waiting", database.ChatStatusWaiting, time.Time{})
+	_ = h.createChat(t, "error", database.ChatStatusError, time.Time{})
+	_ = h.createChat(t, "pending", database.ChatStatusPending, time.Time{})
+	_ = h.createChat(t, "paused", database.ChatStatusPaused, time.Time{})
+	_ = h.createChat(t, "completed", database.ChatStatusCompleted, time.Time{})
+	archived := h.createChat(t, "archived-running", database.ChatStatusRunning, time.Time{})
+	h.setChatArchived(t, archived.ID, true)
+
+	rows, err := h.db.GetChatWorkerAcquisitionCandidates(h.ctx, database.GetChatWorkerAcquisitionCandidatesParams{
+		StaleSeconds: 30,
+		LimitCount:   10,
+	})
+	require.NoError(t, err)
+	require.Empty(t, rows)
+}
+
+func TestUpsertChatHeartbeats_BatchInsertAndUpdate(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	chatA := h.createChat(t, "heartbeat-a", database.ChatStatusRunning, time.Time{})
+	chatB := h.createChat(t, "heartbeat-b", database.ChatStatusRunning, time.Time{})
+	runnerA := uuid.New()
+	runnerB := uuid.New()
+
+	require.NoError(t, h.db.UpsertChatHeartbeats(h.ctx, database.UpsertChatHeartbeatsParams{
+		ChatIds:   []uuid.UUID{chatA.ID, chatB.ID},
+		RunnerIds: []uuid.UUID{runnerA, runnerB},
+	}))
+	firstA, err := h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: chatA.ID, RunnerID: runnerA})
+	require.NoError(t, err)
+	firstB, err := h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: chatB.ID, RunnerID: runnerB})
+	require.NoError(t, err)
+	require.False(t, firstA.HeartbeatAt.IsZero())
+	require.False(t, firstB.HeartbeatAt.IsZero())
+
+	h.setHeartbeatAge(t, chatA.ID, runnerA, time.Hour)
+	oldA, err := h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: chatA.ID, RunnerID: runnerA})
+	require.NoError(t, err)
+	require.NoError(t, h.db.UpsertChatHeartbeats(h.ctx, database.UpsertChatHeartbeatsParams{
+		ChatIds:   []uuid.UUID{chatA.ID},
+		RunnerIds: []uuid.UUID{runnerA},
+	}))
+	updatedA, err := h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: chatA.ID, RunnerID: runnerA})
+	require.NoError(t, err)
+	require.True(t, updatedA.HeartbeatAt.After(oldA.HeartbeatAt), "upsert should refresh heartbeat_at")
+}
+
+func TestDeleteStaleChatHeartbeats_UsesDatabaseTime(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	oldChat := h.createChat(t, "old-heartbeat", database.ChatStatusRunning, time.Time{})
+	freshChat := h.createChat(t, "fresh-heartbeat", database.ChatStatusRunning, time.Time{})
+	oldRunner := uuid.New()
+	freshRunner := uuid.New()
+	require.NoError(t, h.db.UpsertChatHeartbeats(h.ctx, database.UpsertChatHeartbeatsParams{
+		ChatIds:   []uuid.UUID{oldChat.ID, freshChat.ID},
+		RunnerIds: []uuid.UUID{oldRunner, freshRunner},
+	}))
+	h.setHeartbeatAge(t, oldChat.ID, oldRunner, time.Hour)
+
+	deleted, err := h.db.DeleteStaleChatHeartbeats(h.ctx, 30)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), deleted)
+	_, err = h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: oldChat.ID, RunnerID: oldRunner})
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = h.db.GetChatHeartbeat(h.ctx, database.GetChatHeartbeatParams{ChatID: freshChat.ID, RunnerID: freshRunner})
+	require.NoError(t, err)
+}
+
+func TestGetChatsByIDsForRunnerSync_ReturnsVersionAndOwnershipFields(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	chatA := h.createChat(t, "sync-a", database.ChatStatusRunning, time.Time{})
+	chatB := h.createChat(t, "sync-b", database.ChatStatusRequiresAction, time.Time{})
+	workerA := uuid.New()
+	runnerA := uuid.New()
+	deadline := time.Date(2026, 5, 22, 11, 0, 0, 0, time.UTC)
+	_, err := h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET worker_id = $1,
+		    runner_id = $2,
+		    snapshot_version = 11,
+		    history_version = 12,
+		    queue_version = 13,
+		    generation_attempt = 14
+		WHERE id = $3
+	`, workerA, runnerA, chatA.ID)
+	require.NoError(t, err)
+	_, err = h.rawDB.ExecContext(h.ctx, `
+		UPDATE chats
+		SET requires_action_deadline_at = $1,
+		    snapshot_version = 21,
+		    history_version = 22,
+		    queue_version = 23,
+		    generation_attempt = 24
+		WHERE id = $2
+	`, deadline, chatB.ID)
+	require.NoError(t, err)
+
+	rows, err := h.db.GetChatsByIDsForRunnerSync(h.ctx, []uuid.UUID{uuid.New(), chatB.ID, chatA.ID})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	byID := map[uuid.UUID]database.Chat{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	require.Equal(t, workerA, byID[chatA.ID].WorkerID.UUID)
+	require.Equal(t, runnerA, byID[chatA.ID].RunnerID.UUID)
+	require.Equal(t, int64(11), byID[chatA.ID].SnapshotVersion)
+	require.Equal(t, int64(12), byID[chatA.ID].HistoryVersion)
+	require.Equal(t, int64(13), byID[chatA.ID].QueueVersion)
+	require.Equal(t, int64(14), byID[chatA.ID].GenerationAttempt)
+	require.Equal(t, database.ChatStatusRequiresAction, byID[chatB.ID].Status)
+	require.True(t, byID[chatB.ID].RequiresActionDeadlineAt.Valid)
+	require.Equal(t, deadline, byID[chatB.ID].RequiresActionDeadlineAt.Time.UTC())
+}
+
+func TestGetAutoArchiveInactiveChatCandidates_ReturnsEligibleFamiliesOnly(t *testing.T) {
+	t.Parallel()
+	h := newChatWorkerQueryHarness(t)
+	now := time.Date(2026, 5, 22, 12, 0, 0, 0, time.UTC)
+	cutoff := now.Add(-90 * 24 * time.Hour)
+	old := now.Add(-120 * 24 * time.Hour)
+	recent := now.Add(-10 * 24 * time.Hour)
+
+	staleRoot := h.createChat(t, "stale-root", database.ChatStatusWaiting, old)
+	h.insertMessageAt(t, staleRoot.ID, old)
+	staleChild := h.createChildChat(t, "stale-child", staleRoot, old)
+	h.insertMessageAt(t, staleChild.ID, old)
+
+	activeByRootMessage := h.createChat(t, "active-root-message", database.ChatStatusWaiting, old)
+	h.insertMessageAt(t, activeByRootMessage.ID, recent)
+	activeByChildMessage := h.createChat(t, "active-child-message", database.ChatStatusWaiting, old)
+	child := h.createChildChat(t, "recent-child", activeByChildMessage, old)
+	h.insertMessageAt(t, child.ID, recent)
+	pinned := h.createChat(t, "pinned", database.ChatStatusWaiting, old)
+	h.setChatPinOrder(t, pinned.ID, 1)
+	archived := h.createChat(t, "archived", database.ChatStatusWaiting, old)
+	h.setChatArchived(t, archived.ID, true)
+	for _, status := range []database.ChatStatus{
+		database.ChatStatusRunning,
+		database.ChatStatusInterrupting,
+		database.ChatStatusRequiresAction,
+		database.ChatStatusPending,
+		database.ChatStatusPaused,
+	} {
+		_ = h.createChat(t, "active-"+string(status), status, old)
+	}
+
+	rows, err := h.db.GetAutoArchiveInactiveChatCandidates(h.ctx, database.GetAutoArchiveInactiveChatCandidatesParams{
+		ArchiveCutoff: cutoff,
+		LimitCount:    10,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{staleRoot.ID}, autoArchiveCandidateIDs(rows))
+	require.Equal(t, old, rows[0].LastActivityAt.UTC())
+}
