@@ -37,10 +37,13 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { cn } from "#/utils/cn";
 import { getOSKey } from "#/utils/platform";
-import type { AgentSidebarFilters } from "../../../hooks/useAgentSidebarFilters";
+import {
+	AGENT_CHAT_STATUS_ORDER,
+	type AgentSidebarFilters,
+} from "../../../hooks/useAgentSidebarFilters";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import type { ModelSelectorOption } from "../../ChatElements";
-import { FilterDropdown } from "../filters/FilterDropdown";
+import { FilterPopover } from "../filters/FilterPopover";
 import { normalizeLocationSearch } from "../locationSearch";
 import { SettingsNavItem } from "../settings/SettingsNavItem";
 import {
@@ -94,7 +97,6 @@ interface ChatsPanelProps {
 	readonly isFetchingNextPage?: boolean;
 	readonly sidebarFilters: AgentSidebarFilters;
 	readonly onSidebarFiltersChange: (filters: AgentSidebarFilters) => void;
-	readonly onClearSidebarFilters: () => void;
 	readonly onCollapse?: () => void;
 	readonly activeChatId: string | undefined;
 	readonly isSettingsPanel: boolean;
@@ -128,7 +130,6 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 	isFetchingNextPage,
 	sidebarFilters,
 	onSidebarFiltersChange,
-	onClearSidebarFilters,
 	onCollapse,
 	activeChatId,
 	isSettingsPanel,
@@ -137,10 +138,12 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 }) => {
 	const normalizedSearch = "";
 	const locationSearch = normalizeLocationSearch(location.search);
-	const setArchivedFilter = (nextArchived: AgentSidebarFilters["archived"]) => {
+	const setArchiveStatuses = (
+		nextArchiveStatuses: AgentSidebarFilters["archiveStatuses"],
+	) => {
 		onSidebarFiltersChange({
 			...sidebarFilters,
-			archived: nextArchived,
+			archiveStatuses: nextArchiveStatuses,
 		});
 	};
 	const [expandedById, setExpandedById] = useState<Record<string, boolean>>({});
@@ -167,7 +170,8 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 		.map((id) => chatById.get(id))
 		.filter((chat): chat is Chat => chat !== undefined && chat.pin_order === 0);
 	const hasAppliedResultFilters =
-		sidebarFilters.prStatuses.length > 0 || sidebarFilters.chatStatus !== "all";
+		sidebarFilters.prStatuses.length > 0 ||
+		sidebarFilters.chatStatuses.length !== 2;
 	const disablePinnedReordering = hasAppliedResultFilters;
 
 	// Local override for pinned order during drag. Applied
@@ -333,25 +337,30 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 				}))
 	).filter((section) => section.chats.length > 0);
 	const isShowingEmptyState = visibleRootIDs.length === 0;
+	const isShowingOnlyArchived =
+		sidebarFilters.archiveStatuses.length === 1 &&
+		sidebarFilters.archiveStatuses[0] === "archived";
 	const emptyStateMessage = hasAppliedResultFilters
 		? "No agents match these filters"
-		: sidebarFilters.archived === "archived"
+		: isShowingOnlyArchived
 			? "No archived agents"
 			: "No agents yet";
 	const emptyStateActionLabel = hasAppliedResultFilters
 		? "Clear filters"
-		: sidebarFilters.archived === "archived"
+		: isShowingOnlyArchived
 			? "Back to active"
 			: "View archived";
 	const handleEmptyStateAction = () => {
 		if (hasAppliedResultFilters) {
-			onClearSidebarFilters();
+			onSidebarFiltersChange({
+				...sidebarFilters,
+				prStatuses: [],
+				chatStatuses: AGENT_CHAT_STATUS_ORDER,
+			});
 			return;
 		}
 
-		setArchivedFilter(
-			sidebarFilters.archived === "archived" ? "active" : "archived",
-		);
+		setArchiveStatuses(isShowingOnlyArchived ? ["active"] : ["archived"]);
 	};
 
 	return (
@@ -449,7 +458,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 										</span>
 									</TooltipContent>
 								</Tooltip>
-								<FilterDropdown
+								<FilterPopover
 									filters={sidebarFilters}
 									onFiltersChange={onSidebarFiltersChange}
 								/>

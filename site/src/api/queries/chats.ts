@@ -34,7 +34,7 @@ export type InfiniteChatsFilters = Readonly<{
 	chatStatus?: ChatListStatusFilter;
 }>;
 
-const CHAT_LIST_PR_STATUS_ORDER = [
+export const CHAT_LIST_PR_STATUS_ORDER = [
 	"draft",
 	"open",
 	"merged",
@@ -58,16 +58,12 @@ type ChatListCacheData = TypesGen.Chat[] | InfiniteChatsCacheData;
 type InfiniteChatsOptions = InfiniteChatsFilters &
 	Readonly<{
 		groupBy?: string;
-		q?: string;
 	}>;
 
-const normalizeInfiniteChatsPRStatuses = (
-	prStatuses: unknown,
-): readonly ChatListPRStatusFilter[] | undefined => {
-	if (!Array.isArray(prStatuses)) {
-		return undefined;
-	}
-
+/** Shared ordering keeps URL serialization and query-key normalization aligned. */
+export const canonicalizeChatListPRStatuses = (
+	prStatuses: Iterable<unknown>,
+): readonly ChatListPRStatusFilter[] => {
 	const selected = new Set<ChatListPRStatusFilter>();
 	for (const prStatus of prStatuses) {
 		if (
@@ -78,9 +74,17 @@ const normalizeInfiniteChatsPRStatuses = (
 		}
 	}
 
-	const normalized = CHAT_LIST_PR_STATUS_ORDER.filter((status) =>
-		selected.has(status),
-	);
+	return CHAT_LIST_PR_STATUS_ORDER.filter((status) => selected.has(status));
+};
+
+const normalizeInfiniteChatsPRStatuses = (
+	prStatuses: unknown,
+): readonly ChatListPRStatusFilter[] | undefined => {
+	if (!Array.isArray(prStatuses)) {
+		return undefined;
+	}
+
+	const normalized = canonicalizeChatListPRStatuses(prStatuses);
 	return normalized.length > 0 ? normalized : undefined;
 };
 
@@ -169,30 +173,60 @@ const readInfiniteChatsCache = (
 	return undefined;
 };
 
+const findChatInCacheData = (
+	data: ChatListCacheData | undefined,
+	chatId: string,
+): TypesGen.Chat | undefined => {
+	if (!data) {
+		return undefined;
+	}
+	if (Array.isArray(data)) {
+		return data.find((candidate) => candidate.id === chatId);
+	}
+	for (const page of data.pages) {
+		const chat = page.find((candidate) => candidate.id === chatId);
+		if (chat) {
+			return chat;
+		}
+	}
+	return undefined;
+};
+
+/**
+ * Filtered caches can lag invalidation, so prefer the broad unfiltered list
+ * before reusing volatile fields from narrower variants.
+ */
 export const findChatInInfiniteChatsCaches = (
 	queryClient: QueryClient,
 	chatId: string,
 ): TypesGen.Chat | undefined => {
+	const unfilteredInfinite = findChatInCacheData(
+		queryClient.getQueryData<ChatListCacheData>(infiniteChats().queryKey),
+		chatId,
+	);
+	if (unfilteredInfinite) {
+		return unfilteredInfinite;
+	}
+
+	const unfilteredFlat = findChatInCacheData(
+		queryClient.getQueryData<ChatListCacheData>(chatsKey),
+		chatId,
+	);
+	if (unfilteredFlat) {
+		return unfilteredFlat;
+	}
+
 	const queries = queryClient.getQueriesData<ChatListCacheData>({
 		queryKey: chatsKey,
 		predicate: isChatListQuery,
 	});
-	for (const [, data] of queries) {
-		if (!data) {
+	for (const [queryKey, data] of queries) {
+		if (getInfiniteChatsFiltersFromQueryKey(queryKey) === undefined) {
 			continue;
 		}
-		if (Array.isArray(data)) {
-			const chat = data.find((candidate) => candidate.id === chatId);
-			if (chat) {
-				return chat;
-			}
-			continue;
-		}
-		for (const page of data.pages) {
-			const chat = page.find((candidate) => candidate.id === chatId);
-			if (chat) {
-				return chat;
-			}
+		const chat = findChatInCacheData(data, chatId);
+		if (chat) {
+			return chat;
 		}
 	}
 	return undefined;
@@ -511,7 +545,7 @@ const isChatListQuery = (query: { queryKey: readonly unknown[] }): boolean => {
 	return segment === undefined || typeof segment === "object";
 };
 
-export const getInfiniteChatsFiltersFromQueryKey = (
+const getInfiniteChatsFiltersFromQueryKey = (
 	queryKey: readonly unknown[],
 ): InfiniteChatsFilters | undefined => {
 	if (!isChatListQuery({ queryKey })) {
@@ -527,6 +561,10 @@ export const getInfiniteChatsFiltersFromQueryKey = (
 	return normalizeInfiniteChatsFilters(segment as InfiniteChatsOptions);
 };
 
+/**
+ * Passing undefined for the broad unfiltered list lets callers handle the
+ * canonical cache and normalized filtered variants with one predicate.
+ */
 export const invalidateChatListQueriesWhere = (
 	queryClient: QueryClient,
 	predicate: (filters: InfiniteChatsFilters | undefined) => boolean,
@@ -542,6 +580,10 @@ export const invalidateChatListQueriesWhere = (
 	});
 };
 
+/**
+ * Status changes can leave a false positive only in the previous status cache,
+ * while the broad and destination lists still need their rows.
+ */
 export const removeChatFromChatStatusFilteredCaches = (
 	queryClient: QueryClient,
 	chatId: string,
@@ -571,6 +613,10 @@ export const removeChatFromChatStatusFilteredCaches = (
 	);
 };
 
+/**
+ * Created chats are safe to insert only when server-owned PR and unread
+ * membership cannot exclude them.
+ */
 export const prependRootChatToMatchingCaches = (
 	queryClient: QueryClient,
 	chat: TypesGen.Chat,
@@ -718,6 +764,10 @@ const getChatPRStatusFilter = (
 	return undefined;
 };
 
+/**
+ * Child chats live under their root in sidebar caches, so matching them as root
+ * rows would duplicate nested entries.
+ */
 export const chatMatchesInfiniteChatsFilters = (
 	chat: TypesGen.Chat,
 	filters: InfiniteChatsFilters | undefined,

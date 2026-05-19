@@ -1,26 +1,29 @@
 import { useSearchParams } from "react-router";
-import type {
-	ChatListPRStatusFilter,
-	ChatListStatusFilter,
+import {
+	CHAT_LIST_PR_STATUS_ORDER,
+	type ChatListPRStatusFilter,
+	type ChatListStatusFilter,
+	canonicalizeChatListPRStatuses,
 } from "#/api/queries/chats";
 
-export type ArchivedFilter = "active" | "archived";
-export type AgentSidebarGroupBy = "date" | "chat_status";
-export const AGENT_PR_STATUS_ORDER = [
-	"draft",
-	"open",
-	"merged",
-	"closed",
-] as const satisfies readonly ChatListPRStatusFilter[];
+export const AGENT_ARCHIVE_STATUS_ORDER = ["active", "archived"] as const;
+export const AGENT_CHAT_STATUS_ORDER = [
+	"unread",
+	"read",
+] as const satisfies readonly ChatListStatusFilter[];
+export const AGENT_PR_STATUS_ORDER = CHAT_LIST_PR_STATUS_ORDER;
 
+export type AgentArchiveStatusFilter =
+	(typeof AGENT_ARCHIVE_STATUS_ORDER)[number];
+export type AgentChatStatusFilter = ChatListStatusFilter;
 export type AgentPRStatusFilter = ChatListPRStatusFilter;
-export type AgentChatStatusFilter = ChatListStatusFilter | "all";
+export type AgentSidebarGroupBy = "date" | "chat_status";
 
 export type AgentSidebarFilters = Readonly<{
-	archived: ArchivedFilter;
+	archiveStatuses: readonly AgentArchiveStatusFilter[];
 	groupBy: AgentSidebarGroupBy;
 	prStatuses: readonly AgentPRStatusFilter[];
-	chatStatus: AgentChatStatusFilter;
+	chatStatuses: readonly AgentChatStatusFilter[];
 }>;
 
 type UseAgentSidebarFiltersResult = readonly [
@@ -29,50 +32,98 @@ type UseAgentSidebarFiltersResult = readonly [
 	clearFilters: () => void,
 ];
 
-const DEFAULT_FILTERS: AgentSidebarFilters = {
-	archived: "active",
+export const DEFAULT_AGENT_SIDEBAR_FILTERS: AgentSidebarFilters = {
+	archiveStatuses: ["active"],
 	groupBy: "date",
 	prStatuses: [],
-	chatStatus: "all",
+	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 };
 
-const agentPRStatusSet = new Set<AgentPRStatusFilter>(AGENT_PR_STATUS_ORDER);
+const agentArchiveStatusSet = new Set<AgentArchiveStatusFilter>(
+	AGENT_ARCHIVE_STATUS_ORDER,
+);
+const agentChatStatusSet = new Set<AgentChatStatusFilter>(
+	AGENT_CHAT_STATUS_ORDER,
+);
+const isAgentArchiveStatusFilter = (
+	value: string,
+): value is AgentArchiveStatusFilter => {
+	return agentArchiveStatusSet.has(value as AgentArchiveStatusFilter);
+};
 
-const isAgentPRStatusFilter = (value: string): value is AgentPRStatusFilter => {
-	return agentPRStatusSet.has(value as AgentPRStatusFilter);
+const isAgentChatStatusFilter = (
+	value: string,
+): value is AgentChatStatusFilter => {
+	return agentChatStatusSet.has(value as AgentChatStatusFilter);
+};
+
+const canonicalizeArchiveStatuses = (
+	values: Iterable<string>,
+): readonly AgentArchiveStatusFilter[] => {
+	const selected = new Set<AgentArchiveStatusFilter>();
+	for (const value of values) {
+		if (isAgentArchiveStatusFilter(value)) {
+			selected.add(value);
+		}
+	}
+	return AGENT_ARCHIVE_STATUS_ORDER.filter((status) => selected.has(status));
+};
+
+const canonicalizeChatStatuses = (
+	values: Iterable<string>,
+): readonly AgentChatStatusFilter[] => {
+	const selected = new Set<AgentChatStatusFilter>();
+	for (const value of values) {
+		if (isAgentChatStatusFilter(value)) {
+			selected.add(value);
+		}
+	}
+	return AGENT_CHAT_STATUS_ORDER.filter((status) => selected.has(status));
 };
 
 const canonicalizePRStatuses = (
 	values: Iterable<string>,
 ): readonly AgentPRStatusFilter[] => {
-	const selected = new Set<AgentPRStatusFilter>();
-	for (const value of values) {
-		if (isAgentPRStatusFilter(value)) {
-			selected.add(value);
-		}
-	}
-	return AGENT_PR_STATUS_ORDER.filter((status) => selected.has(status));
+	return canonicalizeChatListPRStatuses(values);
+};
+
+const parseParamValues = (
+	searchParams: URLSearchParams,
+	param: string,
+): readonly string[] => {
+	return searchParams
+		.getAll(param)
+		.flatMap((value) => value.split(","))
+		.map((value) => value.trim().toLowerCase())
+		.filter(Boolean);
+};
+
+const parseArchiveStatuses = (
+	searchParams: URLSearchParams,
+): readonly AgentArchiveStatusFilter[] => {
+	const statuses = canonicalizeArchiveStatuses(
+		parseParamValues(searchParams, "archived"),
+	);
+	return statuses.length > 0
+		? statuses
+		: DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatuses;
 };
 
 const parsePRStatuses = (
 	searchParams: URLSearchParams,
 ): readonly AgentPRStatusFilter[] => {
-	return canonicalizePRStatuses(
-		searchParams
-			.getAll("pr_status")
-			.flatMap((value) => value.split(","))
-			.map((value) => value.trim().toLowerCase())
-			.filter(Boolean),
-	);
+	return canonicalizePRStatuses(parseParamValues(searchParams, "pr_status"));
 };
 
-const parseChatStatus = (
+const parseChatStatuses = (
 	searchParams: URLSearchParams,
-): AgentChatStatusFilter => {
-	const value = searchParams.get("chat_status")?.trim().toLowerCase();
-	return value === "read" || value === "unread"
-		? value
-		: DEFAULT_FILTERS.chatStatus;
+): readonly AgentChatStatusFilter[] => {
+	const statuses = canonicalizeChatStatuses(
+		parseParamValues(searchParams, "chat_status"),
+	);
+	return statuses.length > 0
+		? statuses
+		: DEFAULT_AGENT_SIDEBAR_FILTERS.chatStatuses;
 };
 
 const clearSidebarFilterParams = (searchParams: URLSearchParams) => {
@@ -88,9 +139,13 @@ const writeSidebarFilters = (
 ) => {
 	clearSidebarFilterParams(searchParams);
 
-	if (filters.archived === "archived") {
+	const archiveStatuses = canonicalizeArchiveStatuses(filters.archiveStatuses);
+	if (archiveStatuses.length === 1 && archiveStatuses[0] === "archived") {
 		searchParams.set("archived", "archived");
+	} else if (archiveStatuses.length === AGENT_ARCHIVE_STATUS_ORDER.length) {
+		searchParams.set("archived", archiveStatuses.join(","));
 	}
+
 	if (filters.groupBy === "chat_status") {
 		searchParams.set("group_by", "chat_status");
 	}
@@ -99,8 +154,10 @@ const writeSidebarFilters = (
 	if (prStatuses.length > 0) {
 		searchParams.set("pr_status", prStatuses.join(","));
 	}
-	if (filters.chatStatus !== "all") {
-		searchParams.set("chat_status", filters.chatStatus);
+
+	const chatStatuses = canonicalizeChatStatuses(filters.chatStatuses);
+	if (chatStatuses.length === 1) {
+		searchParams.set("chat_status", chatStatuses[0]);
 	}
 };
 
@@ -108,16 +165,13 @@ export const useAgentSidebarFilters = (): UseAgentSidebarFiltersResult => {
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	const filters: AgentSidebarFilters = {
-		archived:
-			searchParams.get("archived") === "archived"
-				? "archived"
-				: DEFAULT_FILTERS.archived,
+		archiveStatuses: parseArchiveStatuses(searchParams),
 		groupBy:
 			searchParams.get("group_by") === "chat_status"
 				? "chat_status"
-				: DEFAULT_FILTERS.groupBy,
+				: DEFAULT_AGENT_SIDEBAR_FILTERS.groupBy,
 		prStatuses: parsePRStatuses(searchParams),
-		chatStatus: parseChatStatus(searchParams),
+		chatStatuses: parseChatStatuses(searchParams),
 	};
 
 	const setFilters = (next: AgentSidebarFilters) => {

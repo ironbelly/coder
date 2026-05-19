@@ -71,7 +71,7 @@ import {
 export type { AgentsOutletContext } from "./AgentsPageView";
 
 const CHAT_STATUS_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>(
-	["action_required", "created", "status_change"],
+	["status_change"],
 );
 
 const filterMatchesKnownArchiveState = (
@@ -109,8 +109,7 @@ const AgentsPage: FC = () => {
 	const organizationName = getDefaultOrganizationName(organizations);
 	const isAgentsAdmin = permissions.editDeploymentConfig;
 
-	const [sidebarFilters, setSidebarFilters, clearSidebarFilters] =
-		useAgentSidebarFilters();
+	const [sidebarFilters, setSidebarFilters] = useAgentSidebarFilters();
 	const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
 
 	// The global CSS sets scrollbar-gutter: stable on <html> to prevent
@@ -156,14 +155,19 @@ const AgentsPage: FC = () => {
 		};
 	}, []);
 
+	const archivedFilter =
+		sidebarFilters.archiveStatuses.length === 1
+			? sidebarFilters.archiveStatuses[0] === "archived"
+			: undefined;
+	const chatStatusFilter =
+		sidebarFilters.chatStatuses.length === 1
+			? sidebarFilters.chatStatuses[0]
+			: undefined;
 	const chatsQuery = useInfiniteQuery(
 		infiniteChats({
-			archived: sidebarFilters.archived === "archived",
+			archived: archivedFilter,
 			prStatuses: sidebarFilters.prStatuses,
-			chatStatus:
-				sidebarFilters.chatStatus === "all"
-					? undefined
-					: sidebarFilters.chatStatus,
+			chatStatus: chatStatusFilter,
 		}),
 	);
 	// Model queries are kept here for the sidebar, which displays
@@ -566,8 +570,7 @@ const AgentsPage: FC = () => {
 					}
 					const chatEvent = event.parsedMessage;
 					const updatedChat = chatEvent.chat;
-					// Read the previous status from the cached root lists
-					// before we write the update below.
+					// The old membership is only available before the cache write below.
 					const prevStatus = findChatInInfiniteChatsCaches(
 						queryClient,
 						updatedChat.id,
@@ -762,7 +765,6 @@ const AgentsPage: FC = () => {
 				isFetchingNextPage={chatsQuery.isFetchingNextPage}
 				sidebarFilters={sidebarFilters}
 				onSidebarFiltersChange={setSidebarFilters}
-				onClearSidebarFilters={clearSidebarFilters}
 			/>
 			<ConfirmDialog
 				open={pendingArchiveChatId !== null}

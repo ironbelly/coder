@@ -106,10 +106,10 @@ const Wrapper: FC<PropsWithChildren> = ({ children }) => {
 };
 
 const defaultSidebarFilters: AgentSidebarFilters = {
-	archived: "active",
+	archiveStatuses: ["active"],
 	groupBy: "date",
 	prStatuses: [],
-	chatStatus: "all",
+	chatStatuses: ["unread", "read"],
 };
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
@@ -130,7 +130,6 @@ const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
 	isCreating: false,
 	sidebarFilters: defaultSidebarFilters,
 	onSidebarFiltersChange: vi.fn(),
-	onClearSidebarFilters: vi.fn(),
 };
 
 // ---- Tests ----
@@ -151,7 +150,7 @@ describe("ChatsSidebar filters", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(screen.getByRole("radio", { name: "Archived" }));
+		await user.click(screen.getByRole("checkbox", { name: "Archived" }));
 
 		expect(onSidebarFiltersChange).not.toHaveBeenCalled();
 
@@ -159,7 +158,7 @@ describe("ChatsSidebar filters", () => {
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...defaultSidebarFilters,
-			archived: "archived",
+			archiveStatuses: ["active", "archived"],
 		});
 	});
 
@@ -167,10 +166,10 @@ describe("ChatsSidebar filters", () => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
 		const sidebarFilters: AgentSidebarFilters = {
-			archived: "archived",
+			archiveStatuses: ["archived"],
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
-			chatStatus: "unread",
+			chatStatuses: ["unread"],
 		};
 
 		render(
@@ -187,11 +186,17 @@ describe("ChatsSidebar filters", () => {
 		await user.click(screen.getByRole("button", { name: "Clear all" }));
 
 		expect(screen.getByRole("radio", { name: "Date" })).toBeChecked();
-		expect(screen.getByRole("radio", { name: "Active" })).toBeChecked();
+		expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Draft" })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Open" })).not.toBeChecked();
-		expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
-		expect(screen.getByRole("radio", { name: "Unread" })).not.toBeChecked();
+		expect(
+			screen.getByRole("checkbox", { name: "Archived" }),
+		).not.toBeChecked();
+		expect(screen.getByRole("checkbox", { name: "Unread" })).toBeChecked();
+		expect(screen.getByRole("checkbox", { name: "Read" })).toBeChecked();
+		expect(
+			screen.queryByRole("checkbox", { name: "All" }),
+		).not.toBeInTheDocument();
 		expect(onSidebarFiltersChange).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: "Apply" }));
@@ -199,20 +204,24 @@ describe("ChatsSidebar filters", () => {
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith(defaultSidebarFilters);
 	});
 
-	it("keeps the filter button visible when applied filters return no agents", async () => {
+	it("clears only result filters when applied filters return no agents", async () => {
 		const user = userEvent.setup();
-		const onClearSidebarFilters = vi.fn();
+		const onSidebarFiltersChange = vi.fn();
+		const sidebarFilters: AgentSidebarFilters = {
+			...defaultSidebarFilters,
+			archiveStatuses: ["archived"],
+			groupBy: "chat_status",
+			prStatuses: ["draft"],
+			chatStatuses: ["unread"],
+		};
 
 		render(
 			<Wrapper>
 				<ChatsSidebar
 					{...defaultProps}
 					chats={[]}
-					sidebarFilters={{
-						...defaultSidebarFilters,
-						chatStatus: "unread",
-					}}
-					onClearSidebarFilters={onClearSidebarFilters}
+					sidebarFilters={sidebarFilters}
+					onSidebarFiltersChange={onSidebarFiltersChange}
 				/>
 			</Wrapper>,
 		);
@@ -226,7 +235,11 @@ describe("ChatsSidebar filters", () => {
 
 		await user.click(screen.getByRole("button", { name: "Clear filters" }));
 
-		expect(onClearSidebarFilters).toHaveBeenCalledTimes(1);
+		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
+			...sidebarFilters,
+			prStatuses: [],
+			chatStatuses: ["unread", "read"],
+		});
 	});
 
 	it("applies the read chat status filter", async () => {
@@ -243,12 +256,12 @@ describe("ChatsSidebar filters", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(screen.getByRole("radio", { name: "Read" }));
+		await user.click(screen.getByRole("checkbox", { name: "Unread" }));
 		await user.click(screen.getByRole("button", { name: "Apply" }));
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...defaultSidebarFilters,
-			chatStatus: "read",
+			chatStatuses: ["read"],
 		});
 	});
 
@@ -257,7 +270,7 @@ describe("ChatsSidebar filters", () => {
 		const onSidebarFiltersChange = vi.fn();
 		const sidebarFilters: AgentSidebarFilters = {
 			...defaultSidebarFilters,
-			archived: "archived",
+			archiveStatuses: ["archived"],
 			groupBy: "chat_status",
 		};
 
@@ -276,7 +289,7 @@ describe("ChatsSidebar filters", () => {
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...sidebarFilters,
-			archived: "active",
+			archiveStatuses: ["active"],
 		});
 	});
 
@@ -537,7 +550,7 @@ describe("ChatsSidebar load-more behavior", () => {
 		const countAfterMount = observeCount;
 		expect(countAfterMount).toBe(1);
 
-		// Start fetching — observer is torn down.
+		// Start fetching, observer is torn down.
 		rerender(
 			<Wrapper>
 				<ChatsSidebar
@@ -549,7 +562,7 @@ describe("ChatsSidebar load-more behavior", () => {
 			</Wrapper>,
 		);
 
-		// Fetch completes — a fresh observer is created, firing
+		// Fetch completes, a fresh observer is created, firing
 		// an initial entry that detects the still-visible sentinel.
 		rerender(
 			<Wrapper>

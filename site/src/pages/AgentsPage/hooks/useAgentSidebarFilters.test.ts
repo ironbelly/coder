@@ -7,10 +7,10 @@ import {
 
 describe(useAgentSidebarFilters.name, () => {
 	const archivedFilters: AgentSidebarFilters = {
-		archived: "archived",
+		archiveStatuses: ["archived"],
 		groupBy: "chat_status",
 		prStatuses: ["draft", "merged"],
-		chatStatus: "unread",
+		chatStatuses: ["unread"],
 	};
 
 	it("returns defaults for /agents", async () => {
@@ -22,10 +22,10 @@ describe(useAgentSidebarFilters.name, () => {
 		);
 
 		expect(result.current[0]).toEqual({
-			archived: "active",
+			archiveStatuses: ["active"],
 			groupBy: "date",
 			prStatuses: [],
-			chatStatus: "all",
+			chatStatuses: ["unread", "read"],
 		});
 	});
 
@@ -42,10 +42,10 @@ describe(useAgentSidebarFilters.name, () => {
 		);
 
 		expect(result.current[0]).toEqual({
-			archived: "archived",
+			archiveStatuses: ["archived"],
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open", "closed"],
-			chatStatus: "unread",
+			chatStatuses: ["unread"],
 		});
 	});
 
@@ -60,7 +60,24 @@ describe(useAgentSidebarFilters.name, () => {
 			},
 		);
 
-		expect(result.current[0]).toMatchObject({ chatStatus: "read" });
+		expect(result.current[0]).toMatchObject({ chatStatuses: ["read"] });
+	});
+
+	it("parses inclusive archive and chat status filters from the URL", async () => {
+		const { result } = await renderHookWithAuth(
+			() => useAgentSidebarFilters(),
+			{
+				routingOptions: {
+					path: "/agents",
+					route: "/agents?archived=active,archived&chat_status=read,unread",
+				},
+			},
+		);
+
+		expect(result.current[0]).toMatchObject({
+			archiveStatuses: ["active", "archived"],
+			chatStatuses: ["unread", "read"],
+		});
 	});
 
 	it("drops invalid pr_status values and canonicalizes order", async () => {
@@ -83,6 +100,34 @@ describe(useAgentSidebarFilters.name, () => {
 		]);
 	});
 
+	it("falls back to all chat statuses for invalid chat_status values", async () => {
+		const { result } = await renderHookWithAuth(
+			() => useAgentSidebarFilters(),
+			{
+				routingOptions: {
+					path: "/agents",
+					route: "/agents?chat_status=bogus",
+				},
+			},
+		);
+
+		expect(result.current[0].chatStatuses).toEqual(["unread", "read"]);
+	});
+
+	it("falls back to date grouping for invalid group_by values", async () => {
+		const { result } = await renderHookWithAuth(
+			() => useAgentSidebarFilters(),
+			{
+				routingOptions: {
+					path: "/agents",
+					route: "/agents?group_by=bogus",
+				},
+			},
+		);
+
+		expect(result.current[0].groupBy).toEqual("date");
+	});
+
 	it("omits default values when writing filters", async () => {
 		const { result, getLocationSnapshot } = await renderHookWithAuth(
 			() => useAgentSidebarFilters(),
@@ -97,18 +142,18 @@ describe(useAgentSidebarFilters.name, () => {
 
 		act(() => {
 			result.current[1]({
-				archived: "active",
+				archiveStatuses: ["active"],
 				groupBy: "date",
 				prStatuses: [],
-				chatStatus: "all",
+				chatStatuses: ["unread", "read"],
 			});
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toEqual({
-				archived: "active",
+				archiveStatuses: ["active"],
 				groupBy: "date",
 				prStatuses: [],
-				chatStatus: "all",
+				chatStatuses: ["unread", "read"],
 			}),
 		);
 
@@ -116,6 +161,33 @@ describe(useAgentSidebarFilters.name, () => {
 		expect(search.get("archived")).toEqual(null);
 		expect(search.get("group_by")).toEqual(null);
 		expect(search.get("pr_status")).toEqual(null);
+		expect(search.get("chat_status")).toEqual(null);
+	});
+
+	it("writes inclusive archive status filters", async () => {
+		const { result, getLocationSnapshot } = await renderHookWithAuth(
+			() => useAgentSidebarFilters(),
+			{
+				routingOptions: { path: "/agents", route: "/agents" },
+			},
+		);
+
+		act(() => {
+			result.current[1]({
+				archiveStatuses: ["active", "archived"],
+				groupBy: "date",
+				prStatuses: [],
+				chatStatuses: ["unread", "read"],
+			});
+		});
+		await waitFor(() =>
+			expect(result.current[0]).toMatchObject({
+				archiveStatuses: ["active", "archived"],
+			}),
+		);
+
+		const { search } = getLocationSnapshot();
+		expect(search.get("archived")).toEqual("active,archived");
 		expect(search.get("chat_status")).toEqual(null);
 	});
 
@@ -136,10 +208,10 @@ describe(useAgentSidebarFilters.name, () => {
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toEqual({
-				archived: "active",
+				archiveStatuses: ["active"],
 				groupBy: "date",
 				prStatuses: [],
-				chatStatus: "all",
+				chatStatuses: ["unread", "read"],
 			}),
 		);
 

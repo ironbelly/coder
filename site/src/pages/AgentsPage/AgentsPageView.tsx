@@ -78,7 +78,6 @@ interface AgentsPageViewProps {
 	isFetchingNextPage: boolean;
 	sidebarFilters: AgentSidebarFilters;
 	onSidebarFiltersChange: (filters: AgentSidebarFilters) => void;
-	onClearSidebarFilters: () => void;
 }
 
 export const AgentsPageView: FC<AgentsPageViewProps> = ({
@@ -119,7 +118,6 @@ export const AgentsPageView: FC<AgentsPageViewProps> = ({
 	isFetchingNextPage,
 	sidebarFilters,
 	onSidebarFiltersChange,
-	onClearSidebarFilters,
 }) => {
 	const location = useLocation();
 	const sidebarView = sidebarViewFromPath(location.pathname);
@@ -208,7 +206,6 @@ export const AgentsPageView: FC<AgentsPageViewProps> = ({
 					isFetchingNextPage={isFetchingNextPage}
 					sidebarFilters={sidebarFilters}
 					onSidebarFiltersChange={onSidebarFiltersChange}
-					onClearSidebarFilters={onClearSidebarFilters}
 					onCollapse={onCollapseSidebar}
 					isPersonalModelOverridesEnabled={isPersonalModelOverridesEnabled}
 					isAdmin={isAgentsAdmin}

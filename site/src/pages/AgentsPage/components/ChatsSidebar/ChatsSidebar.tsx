@@ -40,7 +40,6 @@ interface ChatsSidebarProps {
 	isFetchingNextPage?: boolean;
 	sidebarFilters: AgentSidebarFilters;
 	onSidebarFiltersChange: (filters: AgentSidebarFilters) => void;
-	onClearSidebarFilters: () => void;
 	onCollapse?: () => void;
 	isPersonalModelOverridesEnabled?: boolean;
 	isAdmin?: boolean;
@@ -75,7 +74,6 @@ export const ChatsSidebar: FC<ChatsSidebarProps> = (props) => {
 		isFetchingNextPage,
 		sidebarFilters,
 		onSidebarFiltersChange,
-		onClearSidebarFilters,
 		onCollapse,
 		isPersonalModelOverridesEnabled = false,
 		isAdmin = false,
@@ -133,7 +131,6 @@ export const ChatsSidebar: FC<ChatsSidebarProps> = (props) => {
 				isFetchingNextPage={isFetchingNextPage}
 				sidebarFilters={sidebarFilters}
 				onSidebarFiltersChange={onSidebarFiltersChange}
-				onClearSidebarFilters={onClearSidebarFilters}
 				onCollapse={onCollapse}
 				activeChatId={activeChatId}
 				isSettingsPanel={isSettingsPanel}

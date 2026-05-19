@@ -52,10 +52,10 @@ import type { AgentSidebarFilters } from "./hooks/useAgentSidebarFilters";
 const defaultModelConfigID = "model-config-1";
 
 const defaultSidebarFilters: AgentSidebarFilters = {
-	archived: "active",
+	archiveStatuses: ["active"],
 	groupBy: "date",
 	prStatuses: [],
-	chatStatus: "all",
+	chatStatuses: ["unread", "read"],
 };
 
 const defaultModelOptions: ModelSelectorOption[] = [
@@ -292,7 +292,6 @@ const defaultArgs: ComponentProps<typeof AgentsPageView> = {
 	isAgentsAdmin: false,
 	sidebarFilters: defaultSidebarFilters,
 	onSidebarFiltersChange: fn(),
-	onClearSidebarFilters: fn(),
 	hasNextPage: false,
 	onLoadMore: fn(),
 	isFetchingNextPage: false,
@@ -442,7 +441,7 @@ export const ArchivedEmptyState: Story = {
 	args: {
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archived: "archived",
+			archiveStatuses: ["archived"],
 		},
 		chatList: [],
 	},

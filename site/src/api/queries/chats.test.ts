@@ -303,6 +303,47 @@ describe("invalidateChatListQueries", () => {
 		);
 	});
 
+	it("findChatInInfiniteChatsCaches prefers the unfiltered cache", () => {
+		const queryClient = createTestQueryClient();
+		const staleTarget = makeChat("chat-target", { title: "stale" });
+		const currentTarget = makeChat("chat-target", { title: "current" });
+
+		seedInfiniteChats(queryClient, [staleTarget], {
+			archived: false,
+			chatStatus: "unread",
+		});
+		seedInfiniteChats(queryClient, [currentTarget]);
+
+		expect(findChatInInfiniteChatsCaches(queryClient, "chat-target")).toEqual(
+			currentTarget,
+		);
+	});
+
+	it("findChatInInfiniteChatsCaches falls back to the flat unfiltered cache", () => {
+		const queryClient = createTestQueryClient();
+		const target = makeChat("chat-target");
+
+		queryClient.setQueryData(chatsKey, [target]);
+
+		expect(findChatInInfiniteChatsCaches(queryClient, target.id)).toEqual(
+			target,
+		);
+	});
+
+	it("findChatInInfiniteChatsCaches falls back to filtered caches", () => {
+		const queryClient = createTestQueryClient();
+		const target = makeChat("chat-target");
+
+		seedInfiniteChats(queryClient, [target], {
+			archived: false,
+			chatStatus: "unread",
+		});
+
+		expect(findChatInInfiniteChatsCaches(queryClient, target.id)).toEqual(
+			target,
+		);
+	});
+
 	it("chat status filtered list queries are invalidated when membership can change", async () => {
 		const queryClient = createTestQueryClient();
 
@@ -426,6 +467,36 @@ describe("invalidateChatListQueries", () => {
 });
 
 describe("chatMatchesInfiniteChatsFilters", () => {
+	it("does not match child chats", () => {
+		const child = makeChat("child", {
+			parent_chat_id: "parent",
+			root_chat_id: "parent",
+		});
+
+		expect(chatMatchesInfiniteChatsFilters(child, undefined)).toBe(false);
+		expect(chatMatchesInfiniteChatsFilters(child, { archived: false })).toBe(
+			false,
+		);
+	});
+
+	it("matches archived and active root chat filters", () => {
+		const activeChat = makeChat("active", { archived: false });
+		const archivedChat = makeChat("archived", { archived: true });
+
+		expect(
+			chatMatchesInfiniteChatsFilters(activeChat, { archived: false }),
+		).toBe(true);
+		expect(
+			chatMatchesInfiniteChatsFilters(activeChat, { archived: true }),
+		).toBe(false);
+		expect(
+			chatMatchesInfiniteChatsFilters(archivedChat, { archived: true }),
+		).toBe(true);
+		expect(
+			chatMatchesInfiniteChatsFilters(archivedChat, { archived: false }),
+		).toBe(false);
+	});
+
 	it("matches unread and read root chat status filters", () => {
 		const unreadChat = makeChat("unread", { has_unread: true });
 		const readChat = makeChat("read", { has_unread: false });
@@ -441,6 +512,31 @@ describe("chatMatchesInfiniteChatsFilters", () => {
 		).toBe(true);
 		expect(
 			chatMatchesInfiniteChatsFilters(unreadChat, { chatStatus: "read" }),
+		).toBe(false);
+	});
+
+	it("matches draft PR status filters", () => {
+		const draftChat = makeChat("draft", {
+			diff_status: {
+				chat_id: "draft",
+				url: "https://example.com/pr/1",
+				pull_request_state: "open",
+				pull_request_title: "Draft PR",
+				pull_request_draft: true,
+				changes_requested: false,
+				additions: 1,
+				deletions: 2,
+				changed_files: 3,
+				refreshed_at: "2025-01-01T00:00:00.000Z",
+				stale_at: "2025-01-01T01:00:00.000Z",
+			},
+		});
+
+		expect(
+			chatMatchesInfiniteChatsFilters(draftChat, { prStatuses: ["draft"] }),
+		).toBe(true);
+		expect(
+			chatMatchesInfiniteChatsFilters(draftChat, { prStatuses: ["open"] }),
 		).toBe(false);
 	});
 });
@@ -544,7 +640,7 @@ describe("archiveChat optimistic update", () => {
 		// Verify the optimistic update took effect.
 		expect(readInfiniteChats(queryClient)?.[0].archived).toBe(true);
 
-		// Simulate an error — the onError handler invalidates the
+		// Simulate an error, the onError handler invalidates the
 		// cache so a re-fetch restores the correct state.
 		mutation.onError(new Error("server error"), chatId, context);
 
@@ -957,7 +1053,7 @@ describe("chat cost query factories", () => {
 describe("mutation invalidation scope", () => {
 	// These tests assert the CORRECT (narrow) invalidation behaviour.
 	// Each mutation should only invalidate the queries it actually
-	// needs to refresh — not the entire ["chats"] prefix tree. The
+	// needs to refresh, not the entire ["chats"] prefix tree. The
 	// WebSocket stream already delivers real-time updates for
 	// messages, status changes, and sidebar ordering, so broad
 	// prefix invalidation causes a burst of redundant HTTP requests
@@ -1375,7 +1471,7 @@ describe("mutation invalidation scope", () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 
-		// Page 0 (newest): IDs 10–6. Page 1 (older): IDs 5–1.
+		// Page 0 (newest): IDs 10 to 6. Page 1 (older): IDs 5 to 1.
 		const page0 = [10, 9, 8, 7, 6].map((id) => makeMsg(chatId, id));
 		const page1 = [5, 4, 3, 2, 1].map((id) => makeMsg(chatId, id));
 		const optimisticMessage = buildOptimisticMessage(requireMessage(page0, 7));
@@ -1710,9 +1806,10 @@ describe("infiniteChats", () => {
 			});
 		});
 
-		it("builds q for read chatStatus", async () => {
+		it("builds q for read chat status", async () => {
 			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
 			const { queryFn } = infiniteChats({
+				archived: false,
 				chatStatus: "read",
 			});
 
@@ -1721,7 +1818,7 @@ describe("infiniteChats", () => {
 			expect(API.experimental.getChats).toHaveBeenCalledWith({
 				limit: PAGE_LIMIT,
 				offset: 0,
-				q: "has_unread:false",
+				q: "archived:false has_unread:false",
 			});
 		});
 
@@ -1784,7 +1881,7 @@ describe("diff_status_change invalidation scope", () => {
 	// These tests verify the CORRECT invalidation pattern for
 	// diff_status_change WebSocket events. The handler should
 	// invalidate only the individual chat detail and diff-contents
-	// queries — NOT the chat list (sidebar) or messages.
+	// queries, NOT the chat list (sidebar) or messages.
 
 	it("exact chatKey invalidation does not cascade to messages or diff-contents", async () => {
 		const queryClient = createTestQueryClient();
@@ -1796,7 +1893,7 @@ describe("diff_status_change invalidation scope", () => {
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
 		queryClient.setQueryData(chatsKey, [makeChat(chatId)]);
 
-		// This is what the fixed handler does — exact: true.
+		// This is what the fixed handler does, exact: true.
 		await queryClient.invalidateQueries({
 			queryKey: chatKey(chatId),
 			exact: true,
@@ -1835,7 +1932,7 @@ describe("diff_status_change invalidation scope", () => {
 		queryClient.setQueryData(chatMessagesKey(chatId), []);
 		queryClient.setQueryData(chatDiffContentsKey(chatId), { files: [] });
 
-		// This is what the OLD (broken) handler did — no exact: true.
+		// This is what the OLD (broken) handler did, no exact: true.
 		await queryClient.invalidateQueries({
 			queryKey: chatKey(chatId),
 		});
@@ -1951,7 +2048,7 @@ describe("cancelChatListRefetches", () => {
 
 		seedInfiniteChats(queryClient, [makeChat(chatId, { title: "original" })]);
 
-		// Start an in-flight refetch (no fetchMeta — simulates a
+		// Start an in-flight refetch (no fetchMeta, simulates a
 		// regular invalidation or window-focus refetch).
 		const fetchDone = queryClient.prefetchQuery({
 			queryKey: infiniteChatsTestKey,
@@ -2014,7 +2111,7 @@ describe("cancelChatListRefetches", () => {
 		await cancelChatListRefetches(queryClient);
 		await fetchDone;
 
-		// The fetch was NOT cancelled — the new data landed.
+		// The fetch was NOT cancelled, the new data landed.
 		const title = readInfiniteChats(queryClient)?.find(
 			(c) => c.id === chatId,
 		)?.title;
@@ -2061,7 +2158,7 @@ describe("cancelChatListRefetches", () => {
 		const queryClient = createTestQueryClient();
 		const chatId = "chat-1";
 
-		// Do NOT seed the cache — simulate the very first fetch
+		// Do NOT seed the cache, simulate the very first fetch
 		// where no data exists yet.
 		const fetchDone = queryClient.prefetchQuery({
 			queryKey: infiniteChatsTestKey,
