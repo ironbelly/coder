@@ -16,6 +16,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
+	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
@@ -590,6 +591,7 @@ func titleOverrideTestServer(db database.Store, logger slog.Logger) *Server {
 	return &Server{
 		db:          db,
 		logger:      logger,
+		pubsub:      dbpubsub.NewInMemory(),
 		configCache: newChatConfigCache(context.Background(), db, quartz.NewReal()),
 	}
 }
