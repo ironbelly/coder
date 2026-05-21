@@ -55,7 +55,7 @@ if ! "$RUNTIME" image inspect "$WRAPPER_IMAGE" >/dev/null 2>&1; then
 	cat >"$build_dir/Dockerfile" <<DOCKERFILE
 FROM debian:bookworm-slim
 # crane (the registry client mise oci shells out to) is installed via
-# mise.toml at run time, not here — keeps the image lean and avoids
+# mise.toml at run time, not here. Keeps the image lean and avoids
 # version drift between this base layer and what mise oci uses.
 RUN apt-get update -qq && \\
     apt-get install -y -qq --no-install-recommends \\
@@ -88,12 +88,17 @@ fi
 # it). Both end up running `mise install` first; build installs every
 # tool, push only crane. The `export PATH=...` exposes mise's shims
 # dir so `which crane` succeeds when mise oci spawns it as a child.
+# Single quotes are intentional: $HOME and $@ expand inside the
+# container's `sh -c`, not in this script.
+# shellcheck disable=SC2016
 inner_cmd='mise oci "$@"'
 case "${1:-}" in
 build)
+	# shellcheck disable=SC2016
 	inner_cmd='mise install --yes && export PATH="$HOME/.local/share/mise/shims:$PATH" && mise oci "$@"'
 	;;
 push)
+	# shellcheck disable=SC2016
 	inner_cmd='mise install --yes crane && export PATH="$HOME/.local/share/mise/shims:$PATH" && mise oci "$@"'
 	;;
 esac
