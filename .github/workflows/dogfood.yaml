@@ -126,19 +126,16 @@ jobs:
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         if: matrix.image-version != 'nix'
 
-      - name: Install mise and skopeo
+      - name: Install mise
         if: matrix.image-version != 'nix'
         # MISE_VERSION + MISE_SHA256 match dogfood/coder/ubuntu-*/Dockerfile.base
         # so the mise binary baking the image is the same one a workspace
         # ships with. `min_version` in mise.toml catches downgrades.
-        # skopeo is the registry client `mise oci push` shells out to.
         env:
           MISE_VERSION: v2026.5.12
           MISE_SHA256: a238972a3162d710b85b28c324372e96ca4e4b486c81fe78695000d9fbc77c48
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends skopeo
           curl --silent --show-error --location --fail \
             "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64" \
             --output /tmp/mise
@@ -146,7 +143,6 @@ jobs:
           sudo install -m 0755 /tmp/mise /usr/local/bin/mise
           rm /tmp/mise
           mise --version
-          skopeo --version
 
       - name: Compute image SHAs
         if: matrix.image-version != 'nix'
@@ -207,7 +203,12 @@ jobs:
         # github_token raises aqua's API quota during tool installs.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: mise install --yes
+        run: |
+          mise install --yes
+          # Put mise's shims dir on PATH for subsequent steps so
+          # `mise oci push --tool crane` can find crane (and any other
+          # mise-managed binary it shells out to).
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
 
       - name: Build mise oci layer
         if: matrix.image-version != 'nix' && !github.event.pull_request.head.repo.fork
@@ -231,15 +232,18 @@ jobs:
           DOCKER_TAG: ${{ steps.docker-tag-name.outputs.tag }}
         # --image-dir points at the OCI layout written by the previous
         # `mise oci build` step. Without it, `mise oci push` rebuilds
-        # from mise.toml and forgets the --from base. The registry
-        # deduplicates layers across the alias tags.
+        # from mise.toml and forgets the --from base. --tool crane
+        # forces the registry client mise oci shells out to, so we
+        # don't drift between the apt-shipped skopeo on whatever runner
+        # image we land on. The registry deduplicates layers across
+        # the alias tags.
         # TODO: move the `latest` tag to 26.04 soon. we don't want to
         # transition it immediately because that would make workspaces
         # switch to it automatically without any grace period.
         run: |
           set -euo pipefail
           for tag in "${FINAL_SHA}-22.04" "$DOCKER_TAG" 22.04 latest; do
-            mise oci push --image-dir ./mise-oci "codercom/oss-dogfood:$tag"
+            mise oci push --tool crane --image-dir ./mise-oci "codercom/oss-dogfood:$tag"
           done
 
       - name: Push final Ubuntu 26.04 image
@@ -250,7 +254,7 @@ jobs:
         run: |
           set -euo pipefail
           for tag in "${FINAL_SHA}-26.04" "$DOCKER_TAG" 26.04; do
-            mise oci push --image-dir ./mise-oci "codercom/oss-dogfood:$tag"
+            mise oci push --tool crane --image-dir ./mise-oci "codercom/oss-dogfood:$tag"
           done
 
       - name: Build and push vscode-coder image

@@ -54,9 +54,12 @@ if ! "$RUNTIME" image inspect "$WRAPPER_IMAGE" >/dev/null 2>&1; then
 	trap 'rm -rf "$build_dir"' EXIT
 	cat >"$build_dir/Dockerfile" <<DOCKERFILE
 FROM debian:bookworm-slim
+# crane (the registry client mise oci shells out to) is installed via
+# mise.toml at run time, not here — keeps the image lean and avoids
+# version drift between this base layer and what mise oci uses.
 RUN apt-get update -qq && \\
     apt-get install -y -qq --no-install-recommends \\
-      ca-certificates curl skopeo && \\
+      ca-certificates curl && \\
     rm -rf /var/lib/apt/lists/* && \\
     curl -sSLf "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64" -o /usr/local/bin/mise && \\
     echo "${MISE_SHA256}  /usr/local/bin/mise" | sha256sum -c && \\
@@ -80,13 +83,20 @@ if [ -d "$HOME/.docker" ]; then
 	docker_config_arg=(-v "$HOME/.docker:/root/.docker:ro")
 fi
 
-# For `oci build`, prepend `mise install --yes` so the tools the layers
-# package actually exist in the container's MISE_DATA_DIR. Other
-# subcommands (push, run) don't need a fresh install.
+# `oci build` needs all mise tools installed so it can package them
+# into layers. `oci push` needs crane on PATH (mise oci shells out to
+# it). Both end up running `mise install` first; build installs every
+# tool, push only crane. The `export PATH=...` exposes mise's shims
+# dir so `which crane` succeeds when mise oci spawns it as a child.
 inner_cmd='mise oci "$@"'
-if [ "${1:-}" = "build" ]; then
-	inner_cmd='mise install --yes && mise oci "$@"'
-fi
+case "${1:-}" in
+build)
+	inner_cmd='mise install --yes && export PATH="$HOME/.local/share/mise/shims:$PATH" && mise oci "$@"'
+	;;
+push)
+	inner_cmd='mise install --yes crane && export PATH="$HOME/.local/share/mise/shims:$PATH" && mise oci "$@"'
+	;;
+esac
 
 exec "$RUNTIME" run --rm "${platform_arg[@]}" \
 	-v "$REPO_ROOT":/src -w /src \

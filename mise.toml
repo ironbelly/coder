@@ -32,6 +32,10 @@ protoc-gen-go = "1.30.0"
 # Infrastructure, release, and lint CLIs.
 "aqua:ahmetb/kubectx/kubens" = "0.9.4"
 cosign = "2.4.3"
+# crane is the registry client `mise oci push` shells out to. Sourced
+# here so it travels with the rest of the mise toolset (one source of
+# truth, deterministic version, no apt drift across CI / wrapper).
+crane = "0.21.6"
 golangci-lint = "1.64.8"
 helm = "3.21.0"
 kubectx = "0.9.4"
