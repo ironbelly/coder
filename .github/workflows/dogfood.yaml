@@ -126,16 +126,19 @@ jobs:
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         if: matrix.image-version != 'nix'
 
-      - name: Install mise
+      - name: Install mise and skopeo
         if: matrix.image-version != 'nix'
-        # Mise version + sha256 match dogfood/coder/ubuntu-*/Dockerfile.base
+        # MISE_VERSION + MISE_SHA256 match dogfood/coder/ubuntu-*/Dockerfile.base
         # so the mise binary baking the image is the same one a workspace
-        # ships with.
+        # ships with. `min_version` in mise.toml catches downgrades.
+        # skopeo is the registry client `mise oci push` shells out to.
         env:
           MISE_VERSION: v2026.5.12
           MISE_SHA256: a238972a3162d710b85b28c324372e96ca4e4b486c81fe78695000d9fbc77c48
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends skopeo
           curl --silent --show-error --location --fail \
             "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64" \
             --output /tmp/mise
@@ -143,6 +146,7 @@ jobs:
           sudo install -m 0755 /tmp/mise /usr/local/bin/mise
           rm /tmp/mise
           mise --version
+          skopeo --version
 
       - name: Compute image SHAs
         if: matrix.image-version != 'nix'
@@ -181,7 +185,7 @@ jobs:
           token: ${{ secrets.DEPOT_TOKEN }}
           buildx-fallback: true
           # Context is the repo root so Dockerfile.base can COPY the
-          # project mise.toml/.lock baked into /etc/mise.
+          # distro-specific files/ tree and configure-chrome-flags.sh.
           context: "{{defaultContext}}"
           file: dogfood/coder/ubuntu-${{ matrix.image-version }}/Dockerfile.base
           pull: true
@@ -211,10 +215,14 @@ jobs:
           IMAGE_VERSION: ${{ matrix.image-version }}
           BASE_SHA: ${{ steps.shas.outputs.base_sha }}
           FINAL_SHA: ${{ steps.shas.outputs.final_sha }}
+        # --output makes the OCI layout location explicit so the later
+        # `mise oci push --image-dir` steps point at the right path even
+        # if mise oci's default ever changes (it's experimental).
         run: |
           mise oci build \
             --from "ghcr.io/coder/oss-dogfood-base:${IMAGE_VERSION}-${BASE_SHA}" \
-            --tag "codercom/oss-dogfood:${FINAL_SHA}-${IMAGE_VERSION}"
+            --tag "codercom/oss-dogfood:${FINAL_SHA}-${IMAGE_VERSION}" \
+            --output ./mise-oci
 
       - name: Push final Ubuntu 22.04 image
         if: matrix.image-version == '22.04' && github.ref == 'refs/heads/main'

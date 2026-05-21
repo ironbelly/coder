@@ -12,6 +12,12 @@
 # typo-fix commit, doc change, mise.toml bump, etc.) is large.
 set -euo pipefail
 
+# 12 hex chars = 48 bits; collision-resistant well past our expected
+# tag count (~thousands), readable in `docker image ls` output, and
+# matches the truncation length used by Docker / OCI tooling for short
+# digest displays.
+HASH_LEN=12
+
 distro="${1:?usage: $0 <22.04|26.04>}"
 
 repo_root="$(git rev-parse --show-toplevel)"
@@ -34,4 +40,4 @@ find "${paths[@]}" -type f \
 	LC_ALL=C sort -z |
 	xargs -0 sha256sum |
 	sha256sum |
-	cut -c1-12
+	cut -c"1-$HASH_LEN"

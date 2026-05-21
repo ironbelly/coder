@@ -15,8 +15,6 @@
 **
 
 # Re-allow paths the dogfood Dockerfile.base files consume.
-!mise.toml
-!mise.lock
 !dogfood
 !dogfood/coder
 !dogfood/coder/ubuntu-22.04

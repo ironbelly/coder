@@ -4,8 +4,8 @@
 build_tag ?= $(shell git rev-parse --abbrev-ref HEAD | sed "s/\\//-/")
 
 # The base Dockerfile consumes the repo root as build context so it can
-# reach the project mise.toml. Each variant still tracks its own
-# files/ tree under dogfood/coder/ubuntu-<release>/.
+# reach the distro-specific files/ tree and configure-chrome-flags.sh
+# under dogfood/coder/ubuntu-<release>/.
 REPO_ROOT := $(shell git rev-parse --show-toplevel)
 
 # Pick a container runtime. On macOS we prefer Apple's `container` CLI
@@ -41,6 +41,14 @@ endif
 
 build: build-ubuntu-22.04 build-ubuntu-26.04
 
+# Caveat: `build-ubuntu-*` requires the base image to be pullable from a
+# registry that `mise oci`'s HTTPS client can reach (ghcr.io, a local
+# `registry:2` sidecar, etc.). `--from coderdev/oss-dogfood-base:*-local`
+# only resolves when a registry mirror is set up alongside; without it,
+# `mise oci build` fails because the wrapper container cannot see the
+# host's local image store. The `build-base-ubuntu-*` targets on their
+# own work end to end without any registry. See
+# scripts/dogfood/mise-oci-wrapper.sh for the full story.
 build-base-ubuntu-22.04:
 	$(CONTAINER_RUNTIME) build $(PLATFORM_ARG) \
 		-f "$(REPO_ROOT)/dogfood/coder/ubuntu-22.04/Dockerfile.base" \

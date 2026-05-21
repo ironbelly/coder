@@ -189,18 +189,17 @@ RUN install --directory --owner=coder --group=coder --mode=0755 "${MISE_INSTALL_
 	test -x /usr/local/bin/mise && \
 	sudo --login --user=coder /bin/bash -lc 'set -euo pipefail && mise_bin="$(readlink --canonicalize /usr/local/bin/mise)" && test -w "$(dirname "$mise_bin")" && /usr/local/bin/mise --version && /usr/local/bin/mise self-update --help >/dev/null && /usr/local/bin/mise upgrade --help >/dev/null'
 
-# Trusted paths skip mise's per-config trust prompt for the baked-in
-# system config and the coder repo when cloned at the canonical
-# /home/coder/coder location. Other repos a user clones still get
-# the one-time `mise trust` prompt; pre-trusting all of /home/coder
-# would let any mise.toml under the home dir auto-run [hooks]/[tasks].
+# Trusted paths skip mise's per-config trust prompt for the coder
+# repo cloned at /home/coder/coder and for /etc/mise (which mise oci
+# populates with its synthesized config.toml in the final image; the
+# base image's /etc/mise dir is empty). Other repos a user clones
+# still get the one-time `mise trust` prompt.
 ENV MISE_DATA_DIR=/home/coder/.local/share/mise \
 	MISE_TRUSTED_CONFIG_PATHS=/home/coder/coder:/etc/mise
 
-# Reserve /opt/mise/data for the mise oci build that produces the
-# final image. mise oci populates installs at /opt/mise/data/installs;
-# MISE_SHARED_INSTALL_DIRS (set below) exposes them at runtime, while
-# MISE_DATA_DIR stays on the home volume for user-driven `mise install`.
+# Reserve the mount_point declared in mise.toml [oci]. The path is
+# duplicated below in MISE_SHARED_INSTALL_DIRS and PATH; if it ever
+# changes, update all three plus mise.toml.
 RUN install --directory --owner=coder --group=coder --mode=0755 /opt/mise /opt/mise/data
 
 # Install Homebrew as the coder user so the supported Linux prefix remains

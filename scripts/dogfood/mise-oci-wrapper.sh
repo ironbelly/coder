@@ -10,11 +10,26 @@
 # avoids depending on jdxcode/mise Docker Hub publication cadence,
 # which lags upstream GitHub releases by days.
 #
+# For `oci build`, the wrapper auto-runs `mise install --yes` first
+# (in the same container) so the tools mise oci packages into layers
+# actually exist. Without that pre-install mise oci would either fail
+# ("install path does not exist") or emit empty layers.
+#
+# `oci build --from <ref>` still requires <ref> to be a registry-
+# resolvable reference (the host's local Docker daemon images are not
+# visible inside the wrapper). `make -C dogfood/coder build-ubuntu-XX`
+# only works locally when the base image has been pushed to a registry
+# the wrapper can reach (ghcr, a local registry sidecar, etc.). See the
+# Makefile comment.
+#
 # Honors CONTAINER_RUNTIME=docker (default) or CONTAINER_RUNTIME=container
 # (Apple's `container` CLI on macOS). Sets --platform linux/amd64 for
 # `container` because its default platform is arm64 on Apple Silicon.
 set -euo pipefail
 
+# Keep MISE_VERSION + MISE_SHA256 in lockstep with the same vars in
+# .github/workflows/dogfood.yaml and dogfood/coder/ubuntu-*/Dockerfile.base.
+# A `min_version` check in mise.toml catches downgrades.
 MISE_VERSION="v2026.5.12"
 MISE_SHA256="a238972a3162d710b85b28c324372e96ca4e4b486c81fe78695000d9fbc77c48"
 RUNTIME="${CONTAINER_RUNTIME:-docker}"
@@ -46,9 +61,10 @@ RUN apt-get update -qq && \\
     curl -sSLf "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64" -o /usr/local/bin/mise && \\
     echo "${MISE_SHA256}  /usr/local/bin/mise" | sha256sum -c && \\
     chmod +x /usr/local/bin/mise
-ENTRYPOINT ["/usr/local/bin/mise"]
 DOCKERFILE
 	"$RUNTIME" build "${platform_arg[@]}" -t "$WRAPPER_IMAGE" "$build_dir"
+	rm -rf "$build_dir"
+	trap - EXIT
 fi
 
 token_arg=()
@@ -64,11 +80,20 @@ if [ -d "$HOME/.docker" ]; then
 	docker_config_arg=(-v "$HOME/.docker:/root/.docker:ro")
 fi
 
+# For `oci build`, prepend `mise install --yes` so the tools the layers
+# package actually exist in the container's MISE_DATA_DIR. Other
+# subcommands (push, run) don't need a fresh install.
+inner_cmd='mise oci "$@"'
+if [ "${1:-}" = "build" ]; then
+	inner_cmd='mise install --yes && mise oci "$@"'
+fi
+
 exec "$RUNTIME" run --rm "${platform_arg[@]}" \
 	-v "$REPO_ROOT":/src -w /src \
 	"${docker_config_arg[@]}" \
 	-e MISE_EXPERIMENTAL=1 \
 	-e MISE_TRUSTED_CONFIG_PATHS=/src \
 	"${token_arg[@]}" \
+	--entrypoint /bin/sh \
 	"$WRAPPER_IMAGE" \
-	oci "$@"
+	-c "$inner_cmd" -- "$@"
