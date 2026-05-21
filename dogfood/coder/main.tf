@@ -691,6 +691,15 @@ resource "coder_script" "install-deps" {
     # We want to use the playwright version from site/package.json
     cd "${local.repo_dir}" && make clean
     cd "${local.repo_dir}/site" && pnpm install
+
+    # Install Playwright browser binaries for the @playwright/mcp
+    # servers wired into claude-code and codex below. The base image
+    # ships chrome (and therefore most of chromium's runtime libs),
+    # so a browser-only install (no --with-deps) is enough.
+    # ~/.cache/ms-playwright lives on the per-workspace home volume,
+    # so this downloads once per workspace recreate and persists
+    # across restarts.
+    cd "${local.repo_dir}/site" && pnpm exec playwright install chromium
   EOT
 }
 
