@@ -75,7 +75,7 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
 	token_arg=(-e "GITHUB_TOKEN=$GITHUB_TOKEN")
 fi
 
-# Mount ~/.docker when present so skopeo/crane can find registry creds.
+# Mount ~/.docker when present so crane can find registry creds.
 # Apple `container` CLI users without Docker Desktop won't have it;
 # local builds don't push, so the skip is fine.
 docker_config_arg=()

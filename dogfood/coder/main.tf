@@ -694,13 +694,13 @@ resource "coder_script" "install-deps" {
 
     # Playwright browsers for the @playwright/mcp servers wired into
     # claude-code + codex. No --with-deps: base image ships chrome libs.
-    # @playwright/mcp bundles its own playwright-core whose chromium
-    # revision is independent of site/'s @playwright/test, so we install
-    # both: site's pinned playwright for e2e tests, and latest
-    # playwright-core for the MCP servers (browser revisions coexist
-    # under ~/.cache/ms-playwright/chromium-<rev>/).
+    # Two installs because @playwright/mcp bundles its own playwright-core
+    # whose chromium revision is independent of site/'s @playwright/test;
+    # resolving playwright-core through --package=@playwright/mcp@latest
+    # ensures we install the exact revision the MCP servers expect.
+    # Browser revisions coexist under ~/.cache/ms-playwright/chromium-<rev>/.
     cd "${local.repo_dir}/site" && pnpm exec playwright install chromium
-    npx --yes playwright-core@latest install --no-shell chromium
+    npx --yes --package=@playwright/mcp@latest playwright-core install --no-shell chromium
   EOT
 }
 

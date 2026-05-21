@@ -28,7 +28,10 @@ else
 endif
 
 ifeq ($(OS),Linux)
-  MISE_OCI := MISE_EXPERIMENTAL=1 mise oci
+  # `mise oci build` packages already-installed tools; the install
+  # has to run first. The macOS wrapper does this inside the
+  # container; on Linux we chain it here.
+  MISE_OCI := mise install --yes && MISE_EXPERIMENTAL=1 mise oci
 else
   MISE_OCI := CONTAINER_RUNTIME=$(CONTAINER_RUNTIME) $(REPO_ROOT)/scripts/dogfood/mise-oci-wrapper.sh
 endif
