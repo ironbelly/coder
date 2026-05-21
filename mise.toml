@@ -1,5 +1,10 @@
 [settings]
 lockfile = true
+# Match the binary version baked into Dockerfile.base + installed by
+# the CI "Install mise" step + built into the local mise-oci wrapper.
+# Bumping this forces every consumer (devs, CI, mise oci builds) to
+# upgrade in lockstep.
+min_version = "2026.5.12"
 
 [tools]
 # Languages and runtimes.
