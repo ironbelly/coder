@@ -27,8 +27,6 @@ else
   PLATFORM_ARG :=
 endif
 
-# On Linux, run mise oci directly. Off Linux, route through the
-# pinned-Linux-container wrapper.
 ifeq ($(OS),Linux)
   MISE_OCI := MISE_EXPERIMENTAL=1 mise oci
 else

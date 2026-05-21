@@ -31,8 +31,11 @@ if [ "$distro" = "22.04" ]; then
 	paths+=("dogfood/coder/ubuntu-${distro}/configure-chrome-flags.sh")
 fi
 
-# Skip editor turds; .swp / ~-files / dotfiles are noise for a build hash.
-find "${paths[@]}" -type f \
+# Skip editor turds; .swp / ~-files / dotfiles are noise for a build
+# hash. Include symlinks too: `COPY dogfood/coder/ubuntu-*/files /`
+# bakes their target paths into the image, so swapping a symlink
+# changes base content and must invalidate the cache key.
+find "${paths[@]}" \( -type f -o -type l \) \
 	! -name '.*' \
 	! -name '*.swp' \
 	! -name '*~' \

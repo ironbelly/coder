@@ -4,8 +4,8 @@
 # install of mise. CI runs `mise oci` directly on its Linux runner; it
 # does not use this script.
 #
-# Builds a small Debian-based wrapper image with mise + skopeo on first
-# invocation, then reuses it. Pinning to the same `MISE_VERSION` baked
+# Builds a small Debian-based wrapper image with the mise binary on
+# first invocation, then reuses it. Pinning to the same `MISE_VERSION` baked
 # into `Dockerfile.base` (and verified via `min_version` in mise.toml)
 # avoids depending on jdxcode/mise Docker Hub publication cadence,
 # which lags upstream GitHub releases by days.
@@ -65,7 +65,7 @@ RUN apt-get update -qq && \\
     echo "${MISE_SHA256}  /usr/local/bin/mise" | sha256sum -c && \\
     chmod +x /usr/local/bin/mise
 DOCKERFILE
-	"$RUNTIME" build "${platform_arg[@]}" -t "$WRAPPER_IMAGE" "$build_dir"
+	"$RUNTIME" build ${platform_arg[@]+"${platform_arg[@]}"} -t "$WRAPPER_IMAGE" "$build_dir"
 	rm -rf "$build_dir"
 	trap - EXIT
 fi
@@ -103,12 +103,12 @@ push)
 	;;
 esac
 
-exec "$RUNTIME" run --rm "${platform_arg[@]}" \
+exec "$RUNTIME" run --rm ${platform_arg[@]+"${platform_arg[@]}"} \
 	-v "$REPO_ROOT":/src -w /src \
-	"${docker_config_arg[@]}" \
+	${docker_config_arg[@]+"${docker_config_arg[@]}"} \
 	-e MISE_EXPERIMENTAL=1 \
 	-e MISE_TRUSTED_CONFIG_PATHS=/src \
-	"${token_arg[@]}" \
+	${token_arg[@]+"${token_arg[@]}"} \
 	--entrypoint /bin/sh \
 	"$WRAPPER_IMAGE" \
 	-c "$inner_cmd" -- "$@"

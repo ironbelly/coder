@@ -11,9 +11,11 @@ on:
   #   PRs: `build_image` builds the base and runs `mise oci build`,
   #   but only the base image is pushed (to ghcr.io so the mise oci
   #   step can pull --from a real registry). The Docker Hub push is
-  #   gated on `github.ref == 'refs/heads/main'`. `deploy_template`
-  #   runs `terraform init` + `validate` only; the apply step and
-  #   SHA/title gathering are gated on main.
+  #   gated on `github.ref == 'refs/heads/main'`. Fork PRs skip the
+  #   entire base+mise-oci pipeline since GITHUB_TOKEN is read-only
+  #   for packages; the nix matrix entry still runs.
+  #   `deploy_template` runs `terraform init` + `validate` only; the
+  #   apply step and SHA/title gathering are gated on main.
   #
   #   Pushes to main: `build_image` retags rolling tags on
   #   `codercom/oss-dogfood` (`:latest`, `:22.04`, `:26.04`),
@@ -235,8 +237,7 @@ jobs:
         # from mise.toml and forgets the --from base. --tool crane
         # forces the registry client mise oci shells out to, so we
         # don't drift between the apt-shipped skopeo on whatever runner
-        # image we land on. The registry deduplicates layers across
-        # the alias tags.
+        # image we land on.
         # TODO: move the `latest` tag to 26.04 soon. we don't want to
         # transition it immediately because that would make workspaces
         # switch to it automatically without any grace period.

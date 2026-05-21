@@ -692,14 +692,15 @@ resource "coder_script" "install-deps" {
     cd "${local.repo_dir}" && make clean
     cd "${local.repo_dir}/site" && pnpm install
 
-    # Install Playwright browser binaries for the @playwright/mcp
-    # servers wired into claude-code and codex below. The base image
-    # ships chrome (and therefore most of chromium's runtime libs),
-    # so a browser-only install (no --with-deps) is enough.
-    # ~/.cache/ms-playwright lives on the per-workspace home volume,
-    # so this downloads once per workspace recreate and persists
-    # across restarts.
+    # Playwright browsers for the @playwright/mcp servers wired into
+    # claude-code + codex. No --with-deps: base image ships chrome libs.
+    # @playwright/mcp bundles its own playwright-core whose chromium
+    # revision is independent of site/'s @playwright/test, so we install
+    # both: site's pinned playwright for e2e tests, and latest
+    # playwright-core for the MCP servers (browser revisions coexist
+    # under ~/.cache/ms-playwright/chromium-<rev>/).
     cd "${local.repo_dir}/site" && pnpm exec playwright install chromium
+    npx --yes playwright-core@latest install --no-shell chromium
   EOT
 }
 
