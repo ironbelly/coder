@@ -96,6 +96,12 @@ __debug_bin*
 # Local agent configuration
 AGENTS.local.md
 
+# mise local overrides
+mise.local.toml
+.mise.local.toml
+mise.*.local.toml
+.mise.*.local.toml
+
 /.env
 
 # Ignore plans written by AI agents.
