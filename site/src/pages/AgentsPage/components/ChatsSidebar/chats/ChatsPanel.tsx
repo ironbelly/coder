@@ -35,6 +35,7 @@ import { getOSKey } from "#/utils/platform";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import type { ModelSelectorOption } from "../../ChatElements";
 import { FilterDropdown } from "../filters/FilterDropdown";
+import { navItemBaseClassName } from "../settings/SettingsNavItem";
 import { SettingsNavItem } from "../settings/SettingsNavItem";
 import {
 	ChatTreeContext,
@@ -341,7 +342,10 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 					type="button"
 					aria-label="Search chats"
 					onClick={onOpenSearchDialog}
-					className="group flex w-full items-center gap-2.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left text-sm text-content-secondary cursor-pointer transition-colors hover:bg-surface-tertiary/50 hover:text-content-primary focus-visible:bg-surface-tertiary/50 focus-visible:text-content-primary"
+					className={cn(
+						navItemBaseClassName,
+						"group bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary focus-visible:bg-surface-tertiary/50 focus-visible:text-content-primary",
+					)}
 				>
 					<SearchIcon className="h-4 w-4 shrink-0" />
 					<span className="min-w-0 flex-1">Search</span>
