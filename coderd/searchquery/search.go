@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -546,8 +545,8 @@ func Tasks(ctx context.Context, db database.Store, query string, actorID uuid.UU
 // Supported query parameters:
 //   - title: case-insensitive title substring match via ILIKE (bare terms
 //     are rejected; use title:<value> for title filtering)
-//   - archived: true, false, or all (default: false, excludes archived chats
-//     unless explicitly set)
+//   - archived: boolean (default: false, excludes archived chats unless
+//     explicitly set)
 //   - has_unread: nullable boolean (filter by unread message status)
 //   - pr_status: repeated or comma-separated list of draft, open,
 //     merged, closed
@@ -576,16 +575,7 @@ func Chats(query string) (database.GetChatsParams, []codersdk.ValidationError) {
 	}
 
 	parser := httpapi.NewQueryParamParser()
-	filter.Archived = httpapi.ParseCustom(parser, values, filter.Archived, "archived", func(v string) (sql.NullBool, error) {
-		if strings.EqualFold(strings.TrimSpace(v), "all") {
-			return sql.NullBool{}, nil
-		}
-		archived, err := strconv.ParseBool(v)
-		if err != nil {
-			return sql.NullBool{}, err
-		}
-		return sql.NullBool{Bool: archived, Valid: true}, nil
-	})
+	filter.Archived = parser.NullableBoolean(values, filter.Archived, "archived")
 	filter.HasUnread = parser.NullableBoolean(values, filter.HasUnread, "has_unread")
 	filter.PullRequestStatuses = httpapi.ParseCustomList(parser, values, nil, "pr_status", func(v string) (string, error) {
 		normalizedPRStatus := strings.ToLower(strings.TrimSpace(v))

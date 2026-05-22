@@ -52,7 +52,7 @@ import type { AgentSidebarFilters } from "./hooks/useAgentSidebarFilters";
 const defaultModelConfigID = "model-config-1";
 
 const defaultSidebarFilters: AgentSidebarFilters = {
-	archiveStatuses: ["active"],
+	archiveStatus: "active",
 	groupBy: "date",
 	prStatuses: [],
 	chatStatuses: ["unread", "read"],
@@ -441,7 +441,7 @@ export const ArchivedEmptyState: Story = {
 	args: {
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 		},
 		chatList: [],
 	},

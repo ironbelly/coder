@@ -7,7 +7,7 @@ import {
 
 describe(useAgentSidebarFilters.name, () => {
 	const archivedFilters: AgentSidebarFilters = {
-		archiveStatuses: ["archived"],
+		archiveStatus: "archived",
 		groupBy: "chat_status",
 		prStatuses: ["draft", "merged"],
 		chatStatuses: ["unread"],
@@ -22,7 +22,7 @@ describe(useAgentSidebarFilters.name, () => {
 		);
 
 		expect(result.current[0]).toEqual({
-			archiveStatuses: ["active"],
+			archiveStatus: "active",
 			groupBy: "date",
 			prStatuses: [],
 			chatStatuses: ["unread", "read"],
@@ -42,7 +42,7 @@ describe(useAgentSidebarFilters.name, () => {
 		);
 
 		expect(result.current[0]).toEqual({
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open", "closed"],
 			chatStatuses: ["unread"],
@@ -63,7 +63,7 @@ describe(useAgentSidebarFilters.name, () => {
 		expect(result.current[0]).toMatchObject({ chatStatuses: ["read"] });
 	});
 
-	it("parses inclusive archive and chat status filters from the URL", async () => {
+	it("defaults archive status when multiple archive values are present", async () => {
 		const { result } = await renderHookWithAuth(
 			() => useAgentSidebarFilters(),
 			{
@@ -75,7 +75,7 @@ describe(useAgentSidebarFilters.name, () => {
 		);
 
 		expect(result.current[0]).toMatchObject({
-			archiveStatuses: ["active", "archived"],
+			archiveStatus: "active",
 			chatStatuses: ["unread", "read"],
 		});
 	});
@@ -142,7 +142,7 @@ describe(useAgentSidebarFilters.name, () => {
 
 		act(() => {
 			result.current[1]({
-				archiveStatuses: ["active"],
+				archiveStatus: "active",
 				groupBy: "date",
 				prStatuses: [],
 				chatStatuses: ["unread", "read"],
@@ -150,7 +150,7 @@ describe(useAgentSidebarFilters.name, () => {
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toEqual({
-				archiveStatuses: ["active"],
+				archiveStatus: "active",
 				groupBy: "date",
 				prStatuses: [],
 				chatStatuses: ["unread", "read"],
@@ -164,7 +164,7 @@ describe(useAgentSidebarFilters.name, () => {
 		expect(search.get("chat_status")).toEqual(null);
 	});
 
-	it("writes inclusive archive status filters", async () => {
+	it("writes archived status filter", async () => {
 		const { result, getLocationSnapshot } = await renderHookWithAuth(
 			() => useAgentSidebarFilters(),
 			{
@@ -174,7 +174,7 @@ describe(useAgentSidebarFilters.name, () => {
 
 		act(() => {
 			result.current[1]({
-				archiveStatuses: ["active", "archived"],
+				archiveStatus: "archived",
 				groupBy: "date",
 				prStatuses: [],
 				chatStatuses: ["unread", "read"],
@@ -182,12 +182,12 @@ describe(useAgentSidebarFilters.name, () => {
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toMatchObject({
-				archiveStatuses: ["active", "archived"],
+				archiveStatus: "archived",
 			}),
 		);
 
 		const { search } = getLocationSnapshot();
-		expect(search.get("archived")).toEqual("active,archived");
+		expect(search.get("archived")).toEqual("archived");
 		expect(search.get("chat_status")).toEqual(null);
 	});
 
@@ -208,7 +208,7 @@ describe(useAgentSidebarFilters.name, () => {
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toEqual({
-				archiveStatuses: ["active"],
+				archiveStatus: "active",
 				groupBy: "date",
 				prStatuses: [],
 				chatStatuses: ["unread", "read"],

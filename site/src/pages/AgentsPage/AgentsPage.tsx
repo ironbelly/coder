@@ -52,10 +52,7 @@ import {
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { AgentsPageView } from "./AgentsPageView";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
-import {
-	AGENT_ARCHIVE_STATUS_ORDER,
-	useAgentSidebarFilters,
-} from "./hooks/useAgentSidebarFilters";
+import { useAgentSidebarFilters } from "./hooks/useAgentSidebarFilters";
 import { useAgentsPageKeybindings } from "./hooks/useAgentsPageKeybindings";
 import { useAgentsPWA } from "./hooks/useAgentsPWA";
 import {
@@ -81,11 +78,7 @@ const filterMatchesKnownArchiveState = (
 	filters: InfiniteChatsFilters | undefined,
 	chat: TypesGen.Chat,
 ): boolean => {
-	return (
-		filters?.archived === undefined ||
-		filters.archived === "all" ||
-		filters.archived === chat.archived
-	);
+	return filters?.archived === undefined || filters.archived === chat.archived;
 };
 
 const shouldInvalidateChatStatusFilters = (
@@ -162,12 +155,7 @@ const AgentsPage: FC = () => {
 		};
 	}, []);
 
-	const archivedFilter =
-		sidebarFilters.archiveStatuses.length === AGENT_ARCHIVE_STATUS_ORDER.length
-			? "all"
-			: sidebarFilters.archiveStatuses.length === 1
-				? sidebarFilters.archiveStatuses[0] === "archived"
-				: undefined;
+	const archivedFilter = sidebarFilters.archiveStatus === "archived";
 	const chatStatusFilter =
 		sidebarFilters.chatStatuses.length === 1
 			? sidebarFilters.chatStatuses[0]

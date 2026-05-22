@@ -86,10 +86,7 @@ const haveSameSelections = <T extends string>(
 
 const hasActiveFilters = (filters: AgentSidebarFilters): boolean => {
 	return (
-		!haveSameSelections(
-			filters.archiveStatuses,
-			DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatuses,
-		) ||
+		filters.archiveStatus !== DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatus ||
 		filters.groupBy !== DEFAULT_AGENT_SIDEBAR_FILTERS.groupBy ||
 		filters.prStatuses.length > 0 ||
 		!haveSameSelections(
@@ -180,22 +177,11 @@ export const FilterPopover: FC<FilterPopoverProps> = ({
 		});
 	};
 
-	const setArchived = (status: AgentArchiveStatusFilter, checked: boolean) => {
-		const selected = new Set(stagedFilters.archiveStatuses);
-		if (checked) {
-			selected.add(status);
-		} else {
-			selected.delete(status);
-		}
-		if (selected.size === 0) {
+	const setArchiveStatus = (value: string) => {
+		if (value !== "active" && value !== "archived") {
 			return;
 		}
-		setStagedFilters({
-			...stagedFilters,
-			archiveStatuses: AGENT_ARCHIVE_STATUS_ORDER.filter((value) =>
-				selected.has(value),
-			),
-		});
+		setStagedFilters({ ...stagedFilters, archiveStatus: value });
 	};
 
 	const applyFilters = () => {
@@ -343,20 +329,25 @@ export const FilterPopover: FC<FilterPopoverProps> = ({
 
 								{visibleArchiveOptions.length > 0 && (
 									<div className="space-y-1.5">
-										<h3 className={SECTION_HEADING_CLASS}>Archive status</h3>
-										<div className="space-y-0.5">
+										<h3
+											id={`${id}-archive-heading`}
+											className={SECTION_HEADING_CLASS}
+										>
+											Archive status
+										</h3>
+										<RadioGroup
+											aria-labelledby={`${id}-archive-heading`}
+											value={stagedFilters.archiveStatus}
+											onValueChange={setArchiveStatus}
+											className="gap-0.5"
+										>
 											{visibleArchiveOptions.map((option) => {
 												const optionId = `${id}-archive-${option.value}`;
 												return (
 													<div key={option.value} className={OPTION_ROW_CLASS}>
-														<Checkbox
+														<RadioGroupItem
 															id={optionId}
-															checked={stagedFilters.archiveStatuses.includes(
-																option.value,
-															)}
-															onCheckedChange={(nextChecked) =>
-																setArchived(option.value, nextChecked === true)
-															}
+															value={option.value}
 															className="m-0"
 														/>
 														<label
@@ -368,7 +359,7 @@ export const FilterPopover: FC<FilterPopoverProps> = ({
 													</div>
 												);
 											})}
-										</div>
+										</RadioGroup>
 									</div>
 								)}
 

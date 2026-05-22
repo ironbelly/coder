@@ -106,7 +106,7 @@ const Wrapper: FC<PropsWithChildren> = ({ children }) => {
 };
 
 const defaultSidebarFilters: AgentSidebarFilters = {
-	archiveStatuses: ["active"],
+	archiveStatus: "active",
 	groupBy: "date",
 	prStatuses: [],
 	chatStatuses: ["unread", "read"],
@@ -150,7 +150,7 @@ describe("ChatsSidebar filters", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(screen.getByRole("checkbox", { name: "Archived" }));
+		await user.click(screen.getByRole("radio", { name: "Archived" }));
 
 		expect(onSidebarFiltersChange).not.toHaveBeenCalled();
 
@@ -158,7 +158,7 @@ describe("ChatsSidebar filters", () => {
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...defaultSidebarFilters,
-			archiveStatuses: ["active", "archived"],
+			archiveStatus: "archived",
 		});
 	});
 
@@ -166,7 +166,7 @@ describe("ChatsSidebar filters", () => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
 		const sidebarFilters: AgentSidebarFilters = {
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
 			chatStatuses: ["unread"],
@@ -186,12 +186,10 @@ describe("ChatsSidebar filters", () => {
 		await user.click(screen.getByRole("button", { name: "Clear all" }));
 
 		expect(screen.getByRole("radio", { name: "Date" })).toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
+		expect(screen.getByRole("radio", { name: "Active" })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Draft" })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Open" })).not.toBeChecked();
-		expect(
-			screen.getByRole("checkbox", { name: "Archived" }),
-		).not.toBeChecked();
+		expect(screen.getByRole("radio", { name: "Archived" })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Unread" })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Read" })).toBeChecked();
 		expect(
@@ -209,7 +207,7 @@ describe("ChatsSidebar filters", () => {
 		const onSidebarFiltersChange = vi.fn();
 		const sidebarFilters: AgentSidebarFilters = {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft"],
 			chatStatuses: ["unread"],
@@ -270,7 +268,7 @@ describe("ChatsSidebar filters", () => {
 		const onSidebarFiltersChange = vi.fn();
 		const sidebarFilters: AgentSidebarFilters = {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 		};
 
@@ -289,7 +287,7 @@ describe("ChatsSidebar filters", () => {
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...sidebarFilters,
-			archiveStatuses: ["active"],
+			archiveStatus: "active",
 		});
 	});
 

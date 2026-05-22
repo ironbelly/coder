@@ -1258,18 +1258,6 @@ func TestSearchChats(t *testing.T) {
 			},
 		},
 		{
-			Name:  "ArchivedAll",
-			Query: "archived:all",
-			Expected: database.GetChatsParams{
-				Archived: sql.NullBool{},
-			},
-		},
-		{
-			Name:                  "ArchivedInvalid",
-			Query:                 "archived:bogus",
-			ExpectedErrorContains: "archived",
-		},
-		{
 			Name:  "HasUnreadTrue",
 			Query: "has_unread:true",
 			Expected: database.GetChatsParams{

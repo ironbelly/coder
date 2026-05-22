@@ -137,12 +137,12 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 	location,
 }) => {
 	const locationSearch = normalizeLocationSearch(location.search);
-	const setArchiveStatuses = (
-		nextArchiveStatuses: AgentSidebarFilters["archiveStatuses"],
+	const setArchiveStatus = (
+		nextArchiveStatus: AgentSidebarFilters["archiveStatus"],
 	) => {
 		onSidebarFiltersChange({
 			...sidebarFilters,
-			archiveStatuses: nextArchiveStatuses,
+			archiveStatus: nextArchiveStatus,
 		});
 	};
 	const [expandedById, setExpandedById] = useState<Record<string, boolean>>({});
@@ -336,9 +336,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 				}))
 	).filter((section) => section.chats.length > 0);
 	const isShowingEmptyState = visibleRootIDs.length === 0;
-	const isShowingOnlyArchived =
-		sidebarFilters.archiveStatuses.length === 1 &&
-		sidebarFilters.archiveStatuses[0] === "archived";
+	const isShowingOnlyArchived = sidebarFilters.archiveStatus === "archived";
 	const emptyStateMessage = hasAppliedResultFilters
 		? "No agents match these filters"
 		: isShowingOnlyArchived
@@ -359,7 +357,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 			return;
 		}
 
-		setArchiveStatuses(isShowingOnlyArchived ? ["active"] : ["archived"]);
+		setArchiveStatus(isShowingOnlyArchived ? "active" : "archived");
 	};
 
 	return (

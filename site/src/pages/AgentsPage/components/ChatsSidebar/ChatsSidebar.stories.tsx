@@ -46,7 +46,7 @@ const defaultModelOptions: ModelSelectorOption[] = [
 ];
 
 const defaultSidebarFilters: AgentSidebarFilters = {
-	archiveStatuses: ["active"],
+	archiveStatus: "active",
 	groupBy: "date",
 	prStatuses: [],
 	chatStatuses: ["unread", "read"],
@@ -1404,7 +1404,7 @@ export const ArchivedFilterShowsArchivedAgents: Story = {
 		],
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 		},
 	},
 	parameters: {
@@ -1435,7 +1435,7 @@ export const PreservesSidebarFiltersOnChatNavigation: Story = {
 		],
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
 			chatStatuses: ["unread"],
@@ -1866,7 +1866,7 @@ export const ArchivedAgentUnarchiveOption: Story = {
 		],
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 		},
 	},
 	parameters: {
@@ -2220,7 +2220,7 @@ export const PreservesSidebarFiltersOnSettingsNavigation: Story = {
 		],
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
 			chatStatuses: ["unread"],
@@ -2269,7 +2269,7 @@ export const PreservesSidebarFiltersOnNewAgentNavigation: Story = {
 		],
 		sidebarFilters: {
 			...defaultSidebarFilters,
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
 			chatStatuses: ["unread"],

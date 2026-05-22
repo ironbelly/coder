@@ -20,7 +20,7 @@ export type AgentPRStatusFilter = ChatListPRStatusFilter;
 export type AgentSidebarGroupBy = "date" | "chat_status";
 
 export type AgentSidebarFilters = Readonly<{
-	archiveStatuses: readonly AgentArchiveStatusFilter[];
+	archiveStatus: AgentArchiveStatusFilter;
 	groupBy: AgentSidebarGroupBy;
 	prStatuses: readonly AgentPRStatusFilter[];
 	chatStatuses: readonly AgentChatStatusFilter[];
@@ -33,7 +33,7 @@ type UseAgentSidebarFiltersResult = readonly [
 ];
 
 export const DEFAULT_AGENT_SIDEBAR_FILTERS: AgentSidebarFilters = {
-	archiveStatuses: ["active"],
+	archiveStatus: "active",
 	groupBy: "date",
 	prStatuses: [],
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
@@ -57,16 +57,8 @@ const isAgentChatStatusFilter = (
 	return agentChatStatusSet.has(value as AgentChatStatusFilter);
 };
 
-const canonicalizeArchiveStatuses = (
-	values: Iterable<string>,
-): readonly AgentArchiveStatusFilter[] => {
-	const selected = new Set<AgentArchiveStatusFilter>();
-	for (const value of values) {
-		if (isAgentArchiveStatusFilter(value)) {
-			selected.add(value);
-		}
-	}
-	return AGENT_ARCHIVE_STATUS_ORDER.filter((status) => selected.has(status));
+const parseArchiveStatusValue = (value: string): AgentArchiveStatusFilter => {
+	return isAgentArchiveStatusFilter(value) ? value : "active";
 };
 
 const canonicalizeChatStatuses = (
@@ -98,15 +90,13 @@ const parseParamValues = (
 		.filter(Boolean);
 };
 
-const parseArchiveStatuses = (
+const parseArchiveStatus = (
 	searchParams: URLSearchParams,
-): readonly AgentArchiveStatusFilter[] => {
-	const statuses = canonicalizeArchiveStatuses(
-		parseParamValues(searchParams, "archived"),
-	);
-	return statuses.length > 0
-		? statuses
-		: DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatuses;
+): AgentArchiveStatusFilter => {
+	const statuses = parseParamValues(searchParams, "archived");
+	return statuses.length === 1
+		? parseArchiveStatusValue(statuses[0])
+		: DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatus;
 };
 
 const parsePRStatuses = (
@@ -139,11 +129,8 @@ const writeSidebarFilters = (
 ) => {
 	clearSidebarFilterParams(searchParams);
 
-	const archiveStatuses = canonicalizeArchiveStatuses(filters.archiveStatuses);
-	if (archiveStatuses.length === 1 && archiveStatuses[0] === "archived") {
+	if (filters.archiveStatus === "archived") {
 		searchParams.set("archived", "archived");
-	} else if (archiveStatuses.length === AGENT_ARCHIVE_STATUS_ORDER.length) {
-		searchParams.set("archived", archiveStatuses.join(","));
 	}
 
 	if (filters.groupBy === "chat_status") {
@@ -165,7 +152,7 @@ export const useAgentSidebarFilters = (): UseAgentSidebarFiltersResult => {
 	const [searchParams, setSearchParams] = useSearchParams();
 
 	const filters: AgentSidebarFilters = {
-		archiveStatuses: parseArchiveStatuses(searchParams),
+		archiveStatus: parseArchiveStatus(searchParams),
 		groupBy:
 			searchParams.get("group_by") === "chat_status"
 				? "chat_status"

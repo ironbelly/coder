@@ -490,17 +490,11 @@ describe("chatMatchesInfiniteChatsFilters", () => {
 			chatMatchesInfiniteChatsFilters(activeChat, { archived: true }),
 		).toBe(false);
 		expect(
-			chatMatchesInfiniteChatsFilters(activeChat, { archived: "all" }),
-		).toBe(true);
-		expect(
 			chatMatchesInfiniteChatsFilters(archivedChat, { archived: true }),
 		).toBe(true);
 		expect(
 			chatMatchesInfiniteChatsFilters(archivedChat, { archived: false }),
 		).toBe(false);
-		expect(
-			chatMatchesInfiniteChatsFilters(archivedChat, { archived: "all" }),
-		).toBe(true);
 	});
 
 	it("matches unread and read root chat status filters", () => {
@@ -1850,21 +1844,6 @@ describe("infiniteChats", () => {
 				limit: PAGE_LIMIT,
 				offset: 0,
 				q: "archived:true pr_status:draft,open,merged has_unread:true",
-			});
-		});
-
-		it("builds q for all archive statuses", async () => {
-			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
-			const { queryFn } = infiniteChats({
-				archived: "all",
-			});
-
-			await queryFn({ pageParam: 0 });
-
-			expect(API.experimental.getChats).toHaveBeenCalledWith({
-				limit: PAGE_LIMIT,
-				offset: 0,
-				q: "archived:all",
 			});
 		});
 

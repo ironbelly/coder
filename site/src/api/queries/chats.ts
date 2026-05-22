@@ -29,7 +29,7 @@ export type ChatListPRStatusFilter = "draft" | "open" | "merged" | "closed";
 export type ChatListStatusFilter = "read" | "unread";
 
 export type InfiniteChatsFilters = Readonly<{
-	archived?: boolean | "all";
+	archived?: boolean;
 	prStatuses?: readonly ChatListPRStatusFilter[];
 	chatStatus?: ChatListStatusFilter;
 }>;
@@ -92,9 +92,7 @@ const normalizeInfiniteChatsFilters = (
 	filters?: InfiniteChatsOptions | null,
 ): InfiniteChatsFilters | undefined => {
 	const archived =
-		typeof filters?.archived === "boolean" || filters?.archived === "all"
-			? filters.archived
-			: undefined;
+		typeof filters?.archived === "boolean" ? filters.archived : undefined;
 	const prStatuses = normalizeInfiniteChatsPRStatuses(filters?.prStatuses);
 	const chatStatus =
 		typeof filters?.chatStatus === "string" &&
@@ -777,10 +775,7 @@ export const chatMatchesInfiniteChatsFilters = (
 	if (chat.parent_chat_id) {
 		return false;
 	}
-	if (
-		typeof filters?.archived === "boolean" &&
-		chat.archived !== filters.archived
-	) {
+	if (filters?.archived !== undefined && chat.archived !== filters.archived) {
 		return false;
 	}
 	if (filters?.chatStatus === "unread" && !chat.has_unread) {

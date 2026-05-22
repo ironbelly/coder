@@ -60,7 +60,7 @@ export const AppliesStagedFilters: Story = {
 		);
 
 		await expect(args.onFiltersChange).toHaveBeenCalledWith({
-			archiveStatuses: ["active"],
+			archiveStatus: "active",
 			groupBy: "chat_status",
 			prStatuses: ["draft"],
 			chatStatuses: ["unread"],
@@ -76,7 +76,7 @@ export const AppliesStagedFilters: Story = {
 export const ClearAllResetsFilters: Story = {
 	args: {
 		filters: {
-			archiveStatuses: ["archived"],
+			archiveStatus: "archived",
 			groupBy: "chat_status",
 			prStatuses: ["draft", "open"],
 			chatStatuses: ["unread"],
@@ -96,11 +96,9 @@ export const ClearAllResetsFilters: Story = {
 		);
 
 		expect(within(dialog).getByRole("radio", { name: "Date" })).toBeChecked();
+		expect(within(dialog).getByRole("radio", { name: "Active" })).toBeChecked();
 		expect(
-			within(dialog).getByRole("checkbox", { name: "Active" }),
-		).toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Archived" }),
+			within(dialog).getByRole("radio", { name: "Archived" }),
 		).not.toBeChecked();
 		expect(
 			within(dialog).getByRole("checkbox", { name: "Draft" }),
@@ -169,7 +167,7 @@ export const SearchFiltersOptions: Story = {
 			within(dialog).queryByRole("checkbox", { name: "Unread" }),
 		).not.toBeInTheDocument();
 		expect(
-			within(dialog).queryByRole("checkbox", { name: "Archived" }),
+			within(dialog).queryByRole("radio", { name: "Archived" }),
 		).not.toBeInTheDocument();
 	},
 };
