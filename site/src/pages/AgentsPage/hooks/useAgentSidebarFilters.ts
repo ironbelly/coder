@@ -72,12 +72,6 @@ const canonicalizeChatStatuses = (
 	return AGENT_CHAT_STATUS_ORDER.filter((status) => selected.has(status));
 };
 
-const canonicalizePRStatuses = (
-	values: Iterable<string>,
-): readonly AgentPRStatusFilter[] => {
-	return canonicalizeChatListPRStatuses(values);
-};
-
 const parseParamValues = (
 	searchParams: URLSearchParams,
 	param: string,
@@ -101,7 +95,9 @@ const parseArchiveStatus = (
 const parsePRStatuses = (
 	searchParams: URLSearchParams,
 ): readonly AgentPRStatusFilter[] => {
-	return canonicalizePRStatuses(parseParamValues(searchParams, "pr_status"));
+	return canonicalizeChatListPRStatuses(
+		parseParamValues(searchParams, "pr_status"),
+	);
 };
 
 const parseChatStatuses = (
@@ -136,7 +132,7 @@ const writeSidebarFilters = (
 		searchParams.set("group_by", "chat_status");
 	}
 
-	const prStatuses = canonicalizePRStatuses(filters.prStatuses);
+	const prStatuses = canonicalizeChatListPRStatuses(filters.prStatuses);
 	if (prStatuses.length > 0) {
 		searchParams.set("pr_status", prStatuses.join(","));
 	}

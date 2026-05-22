@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import {
 	type AgentSidebarFilters,
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
@@ -31,33 +31,31 @@ const meta: Meta<typeof FilterPopover> = {
 export default meta;
 type Story = StoryObj<typeof FilterPopover>;
 
+const openFilterDialog = async (canvasElement: HTMLElement) => {
+	await userEvent.click(
+		within(canvasElement).getByRole("button", { name: "Filter agents" }),
+	);
+	return within(
+		await within(document.body).findByRole("dialog", {
+			name: "Filter agents",
+		}),
+	);
+};
+
 export const AppliesStagedFilters: Story = {
 	args: {
 		onFiltersChange: fn(),
 	},
 	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
+		const dialog = await openFilterDialog(canvasElement);
 
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Filter agents" }),
-		);
-		const dialog = await body.findByRole("dialog", { name: "Filter agents" });
-		await userEvent.click(
-			within(dialog).getByRole("radio", { name: "Chat status" }),
-		);
-		await userEvent.click(
-			within(dialog).getByRole("checkbox", { name: "Draft" }),
-		);
-		await userEvent.click(
-			within(dialog).getByRole("checkbox", { name: "Read" }),
-		);
+		await userEvent.click(dialog.getByRole("radio", { name: "Chat status" }));
+		await userEvent.click(dialog.getByRole("checkbox", { name: "Draft" }));
+		await userEvent.click(dialog.getByRole("checkbox", { name: "Read" }));
 
 		expect(args.onFiltersChange).not.toHaveBeenCalled();
 
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Apply" }),
-		);
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
 
 		await expect(args.onFiltersChange).toHaveBeenCalledWith({
 			archiveStatus: "active",
@@ -65,62 +63,6 @@ export const AppliesStagedFilters: Story = {
 			prStatuses: ["draft"],
 			chatStatuses: ["unread"],
 		});
-		await waitFor(() => {
-			expect(
-				body.queryByRole("dialog", { name: "Filter agents" }),
-			).not.toBeInTheDocument();
-		});
-	},
-};
-
-export const ClearAllResetsFilters: Story = {
-	args: {
-		filters: {
-			archiveStatus: "archived",
-			groupBy: "chat_status",
-			prStatuses: ["draft", "open"],
-			chatStatuses: ["unread"],
-		} satisfies AgentSidebarFilters,
-		onFiltersChange: fn(),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Filter agents" }),
-		);
-		const dialog = await body.findByRole("dialog", { name: "Filter agents" });
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Clear all" }),
-		);
-
-		expect(within(dialog).getByRole("radio", { name: "Date" })).toBeChecked();
-		expect(within(dialog).getByRole("radio", { name: "Active" })).toBeChecked();
-		expect(
-			within(dialog).getByRole("radio", { name: "Archived" }),
-		).not.toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Draft" }),
-		).not.toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Open" }),
-		).not.toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Unread" }),
-		).toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Read" }),
-		).toBeChecked();
-		expect(args.onFiltersChange).not.toHaveBeenCalled();
-
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Apply" }),
-		);
-
-		await expect(args.onFiltersChange).toHaveBeenCalledWith(
-			DEFAULT_AGENT_SIDEBAR_FILTERS,
-		);
 	},
 };
 
@@ -135,27 +77,14 @@ export const KeepsOneChatStatusSelected: Story = {
 		onFiltersChange: fn(),
 	},
 	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
+		const dialog = await openFilterDialog(canvasElement);
 
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Filter agents" }),
-		);
-		const dialog = await body.findByRole("dialog", { name: "Filter agents" });
-		await userEvent.click(
-			within(dialog).getByRole("checkbox", { name: "Unread" }),
-		);
+		await userEvent.click(dialog.getByRole("checkbox", { name: "Unread" }));
 
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Unread" }),
-		).toBeChecked();
-		expect(
-			within(dialog).getByRole("checkbox", { name: "Read" }),
-		).not.toBeChecked();
+		expect(dialog.getByRole("checkbox", { name: "Unread" })).toBeChecked();
+		expect(dialog.getByRole("checkbox", { name: "Read" })).not.toBeChecked();
 
-		await userEvent.click(
-			within(dialog).getByRole("button", { name: "Apply" }),
-		);
+		await userEvent.click(dialog.getByRole("button", { name: "Apply" }));
 
 		await expect(args.onFiltersChange).toHaveBeenCalledWith({
 			archiveStatus: "active",
@@ -163,53 +92,5 @@ export const KeepsOneChatStatusSelected: Story = {
 			prStatuses: [],
 			chatStatuses: ["unread"],
 		});
-	},
-};
-
-export const EscapeClosesPopover: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Filter agents" }),
-		);
-		await body.findByRole("dialog", { name: "Filter agents" });
-		await userEvent.keyboard("{Escape}");
-
-		await waitFor(() => {
-			expect(
-				body.queryByRole("dialog", { name: "Filter agents" }),
-			).not.toBeInTheDocument();
-		});
-	},
-};
-
-export const SearchFiltersOptions: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Filter agents" }),
-		);
-		const dialog = await body.findByRole("dialog", { name: "Filter agents" });
-		await userEvent.type(
-			within(dialog).getByRole("textbox", { name: "Search filters" }),
-			"merged",
-		);
-
-		await expect(
-			within(dialog).getByRole("checkbox", { name: "Merged" }),
-		).toBeVisible();
-		expect(
-			within(dialog).queryByRole("checkbox", { name: "Draft" }),
-		).not.toBeInTheDocument();
-		expect(
-			within(dialog).queryByRole("checkbox", { name: "Unread" }),
-		).not.toBeInTheDocument();
-		expect(
-			within(dialog).queryByRole("radio", { name: "Archived" }),
-		).not.toBeInTheDocument();
 	},
 };

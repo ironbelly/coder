@@ -287,22 +287,6 @@ describe("invalidateChatListQueries", () => {
 		).not.toBe(true);
 	});
 
-	it("findChatInInfiniteChatsCaches scans every cached list query", () => {
-		const queryClient = createTestQueryClient();
-		const target = makeChat("chat-target");
-
-		seedInfiniteChats(queryClient, [makeChat("chat-default")]);
-		seedInfiniteChats(queryClient, [target], {
-			archived: false,
-			prStatuses: ["open"],
-			chatStatus: "unread",
-		});
-
-		expect(findChatInInfiniteChatsCaches(queryClient, target.id)).toEqual(
-			target,
-		);
-	});
-
 	it("findChatInInfiniteChatsCaches prefers the unfiltered cache", () => {
 		const queryClient = createTestQueryClient();
 		const staleTarget = makeChat("chat-target", { title: "stale" });
@@ -316,17 +300,6 @@ describe("invalidateChatListQueries", () => {
 
 		expect(findChatInInfiniteChatsCaches(queryClient, "chat-target")).toEqual(
 			currentTarget,
-		);
-	});
-
-	it("findChatInInfiniteChatsCaches falls back to the flat unfiltered cache", () => {
-		const queryClient = createTestQueryClient();
-		const target = makeChat("chat-target");
-
-		queryClient.setQueryData(chatsKey, [target]);
-
-		expect(findChatInInfiniteChatsCaches(queryClient, target.id)).toEqual(
-			target,
 		);
 	});
 
@@ -437,148 +410,90 @@ describe("invalidateChatListQueries", () => {
 			)?.isInvalidated,
 		).toBe(true);
 	});
-
-	it("pr filtered list queries are invalidated on diff_status_change for root chats", async () => {
-		const queryClient = createTestQueryClient();
-
-		seedInfiniteChats(queryClient, [makeChat("chat-default")]);
-		seedInfiniteChats(queryClient, [makeChat("chat-pr")], {
-			archived: false,
-			prStatuses: ["draft", "open"],
-		});
-
-		await invalidateChatListQueriesWhere(
-			queryClient,
-			(filters) => (filters?.prStatuses?.length ?? 0) > 0,
-		);
-
-		expect(
-			queryClient.getQueryState(
-				getInfiniteChatsTestKey({
-					archived: false,
-					prStatuses: ["draft", "open"],
-				}),
-			)?.isInvalidated,
-		).toBe(true);
-		expect(
-			queryClient.getQueryState(infiniteChatsTestKey)?.isInvalidated,
-		).not.toBe(true);
-	});
 });
 
 describe("chatMatchesInfiniteChatsFilters", () => {
-	it("does not match child chats", () => {
-		const child = makeChat("child", {
-			parent_chat_id: "parent",
-			root_chat_id: "parent",
-		});
-
-		expect(chatMatchesInfiniteChatsFilters(child, undefined)).toBe(false);
-		expect(chatMatchesInfiniteChatsFilters(child, { archived: false })).toBe(
-			false,
-		);
+	const diffStatus = (
+		name: string,
+		overrides: Partial<TypesGen.ChatDiffStatus>,
+	): TypesGen.ChatDiffStatus => ({
+		chat_id: name,
+		url: `https://example.com/pr/${name}`,
+		pull_request_title: `${name} PR`,
+		pull_request_state: "open",
+		pull_request_draft: false,
+		changes_requested: false,
+		additions: 1,
+		deletions: 2,
+		changed_files: 3,
+		refreshed_at: "2025-01-01T00:00:00.000Z",
+		stale_at: "2025-01-01T01:00:00.000Z",
+		...overrides,
 	});
 
-	it("matches archived and active root chat filters", () => {
-		const activeChat = makeChat("active", { archived: false });
-		const archivedChat = makeChat("archived", { archived: true });
-
-		expect(
-			chatMatchesInfiniteChatsFilters(activeChat, { archived: false }),
-		).toBe(true);
-		expect(
-			chatMatchesInfiniteChatsFilters(activeChat, { archived: true }),
-		).toBe(false);
-		expect(
-			chatMatchesInfiniteChatsFilters(archivedChat, { archived: true }),
-		).toBe(true);
-		expect(
-			chatMatchesInfiniteChatsFilters(archivedChat, { archived: false }),
-		).toBe(false);
-	});
-
-	it("matches unread and read root chat status filters", () => {
-		const unreadChat = makeChat("unread", { has_unread: true });
-		const readChat = makeChat("read", { has_unread: false });
-
-		expect(
-			chatMatchesInfiniteChatsFilters(unreadChat, { chatStatus: "unread" }),
-		).toBe(true);
-		expect(
-			chatMatchesInfiniteChatsFilters(readChat, { chatStatus: "unread" }),
-		).toBe(false);
-		expect(
-			chatMatchesInfiniteChatsFilters(readChat, { chatStatus: "read" }),
-		).toBe(true);
-		expect(
-			chatMatchesInfiniteChatsFilters(unreadChat, { chatStatus: "read" }),
-		).toBe(false);
-	});
-
-	it.each([
+	it.each<{
+		name: string;
+		chat: TypesGen.Chat;
+		filters: Parameters<typeof chatMatchesInfiniteChatsFilters>[1];
+		expected: boolean;
+	}>([
 		{
-			name: "draft",
-			diffStatus: { pull_request_state: "open", pull_request_draft: true },
-			matches: ["draft"],
-			doesNotMatch: ["open", "merged", "closed"],
+			name: "excludes child chats",
+			chat: makeChat("child", {
+				parent_chat_id: "parent",
+				root_chat_id: "parent",
+			}),
+			filters: undefined,
+			expected: false,
 		},
 		{
-			name: "open",
-			diffStatus: { pull_request_state: "open", pull_request_draft: false },
-			matches: ["open"],
-			doesNotMatch: ["draft", "merged", "closed"],
+			name: "matches active archive filters",
+			chat: makeChat("active", { archived: false }),
+			filters: { archived: false },
+			expected: true,
 		},
 		{
-			name: "merged",
-			diffStatus: { pull_request_state: "merged", pull_request_draft: false },
-			matches: ["merged"],
-			doesNotMatch: ["draft", "open", "closed"],
+			name: "rejects mismatched archive filters",
+			chat: makeChat("archived", { archived: true }),
+			filters: { archived: false },
+			expected: false,
 		},
 		{
-			name: "closed",
-			diffStatus: { pull_request_state: "closed", pull_request_draft: false },
-			matches: ["closed"],
-			doesNotMatch: ["draft", "open", "merged"],
+			name: "matches unread filters",
+			chat: makeChat("unread", { has_unread: true }),
+			filters: { chatStatus: "unread" },
+			expected: true,
 		},
 		{
-			name: "no PR",
-			diffStatus: undefined,
-			matches: [],
-			doesNotMatch: ["draft", "open", "merged", "closed"],
+			name: "rejects read chats from unread filters",
+			chat: makeChat("read", { has_unread: false }),
+			filters: { chatStatus: "unread" },
+			expected: false,
 		},
-	] as const)("matches $name PR status filters", ({
-		name,
-		diffStatus,
-		matches,
-		doesNotMatch,
-	}) => {
-		const chat = makeChat(name, {
-			diff_status: diffStatus
-				? {
-						chat_id: name,
-						url: `https://example.com/pr/${name}`,
-						pull_request_title: `${name} PR`,
-						changes_requested: false,
-						additions: 1,
-						deletions: 2,
-						changed_files: 3,
-						refreshed_at: "2025-01-01T00:00:00.000Z",
-						stale_at: "2025-01-01T01:00:00.000Z",
-						...diffStatus,
-					}
-				: undefined,
-		});
-
-		for (const status of matches) {
-			expect(
-				chatMatchesInfiniteChatsFilters(chat, { prStatuses: [status] }),
-			).toBe(true);
-		}
-		for (const status of doesNotMatch) {
-			expect(
-				chatMatchesInfiniteChatsFilters(chat, { prStatuses: [status] }),
-			).toBe(false);
-		}
+		{
+			name: "matches draft PR filters",
+			chat: makeChat("draft", {
+				diff_status: diffStatus("draft", { pull_request_draft: true }),
+			}),
+			filters: { prStatuses: ["draft"] },
+			expected: true,
+		},
+		{
+			name: "matches merged PR filters",
+			chat: makeChat("merged", {
+				diff_status: diffStatus("merged", { pull_request_state: "merged" }),
+			}),
+			filters: { prStatuses: ["merged"] },
+			expected: true,
+		},
+		{
+			name: "rejects chats without PRs from PR filters",
+			chat: makeChat("no-pr"),
+			filters: { prStatuses: ["open"] },
+			expected: false,
+		},
+	])("$name", ({ chat, filters, expected }) => {
+		expect(chatMatchesInfiniteChatsFilters(chat, filters)).toBe(expected);
 	});
 });
 

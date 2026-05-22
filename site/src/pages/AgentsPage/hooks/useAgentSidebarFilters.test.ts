@@ -5,157 +5,91 @@ import {
 	useAgentSidebarFilters,
 } from "./useAgentSidebarFilters";
 
+const defaultFilters: AgentSidebarFilters = {
+	archiveStatus: "active",
+	groupBy: "date",
+	prStatuses: [],
+	chatStatuses: ["unread", "read"],
+};
+
+const archivedFilters: AgentSidebarFilters = {
+	archiveStatus: "archived",
+	groupBy: "chat_status",
+	prStatuses: ["draft", "merged"],
+	chatStatuses: ["unread"],
+};
+
+const renderFilters = (route = "/agents") => {
+	return renderHookWithAuth(() => useAgentSidebarFilters(), {
+		routingOptions: { path: "/agents", route },
+	});
+};
+
 describe(useAgentSidebarFilters.name, () => {
-	const archivedFilters: AgentSidebarFilters = {
-		archiveStatus: "archived",
-		groupBy: "chat_status",
-		prStatuses: ["draft", "merged"],
-		chatStatuses: ["unread"],
-	};
-
-	it("returns defaults for /agents", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: { path: "/agents", route: "/agents" },
+	it.each<{
+		name: string;
+		route: string;
+		expected: AgentSidebarFilters;
+	}>([
+		{
+			name: "returns defaults for /agents",
+			route: "/agents",
+			expected: defaultFilters,
+		},
+		{
+			name: "parses archived, group_by, pr_status, and chat_status",
+			route:
+				"/agents?archived=archived&group_by=chat_status&pr_status=open,draft,closed&chat_status=unread",
+			expected: {
+				archiveStatus: "archived",
+				groupBy: "chat_status",
+				prStatuses: ["draft", "open", "closed"],
+				chatStatuses: ["unread"],
 			},
-		);
-
-		expect(result.current[0]).toEqual({
-			archiveStatus: "active",
-			groupBy: "date",
-			prStatuses: [],
-			chatStatuses: ["unread", "read"],
-		});
-	});
-
-	it("parses archived, group_by, pr_status, and chat_status from the URL", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route:
-						"/agents?archived=archived&group_by=chat_status&pr_status=open,draft,closed&chat_status=unread",
-				},
+		},
+		{
+			name: "parses read chat_status",
+			route: "/agents?chat_status=READ",
+			expected: { ...defaultFilters, chatStatuses: ["read"] },
+		},
+		{
+			name: "defaults archive when multiple archive values are present",
+			route: "/agents?archived=active,archived&chat_status=read,unread",
+			expected: defaultFilters,
+		},
+		{
+			name: "drops invalid pr_status values and canonicalizes order",
+			route:
+				"/agents?pr_status=merged,bogus,DRAFT,merged&pr_status=open,review,closed,draft",
+			expected: {
+				...defaultFilters,
+				prStatuses: ["draft", "open", "merged", "closed"],
 			},
-		);
-
-		expect(result.current[0]).toEqual({
-			archiveStatus: "archived",
-			groupBy: "chat_status",
-			prStatuses: ["draft", "open", "closed"],
-			chatStatuses: ["unread"],
-		});
-	});
-
-	it("parses read chat_status from the URL", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route: "/agents?chat_status=READ",
-				},
-			},
-		);
-
-		expect(result.current[0]).toMatchObject({ chatStatuses: ["read"] });
-	});
-
-	it("defaults archive status when multiple archive values are present", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route: "/agents?archived=active,archived&chat_status=read,unread",
-				},
-			},
-		);
-
-		expect(result.current[0]).toMatchObject({
-			archiveStatus: "active",
-			chatStatuses: ["unread", "read"],
-		});
-	});
-
-	it("drops invalid pr_status values and canonicalizes order", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route:
-						"/agents?pr_status=merged,bogus,DRAFT,merged&pr_status=open,review,closed,draft",
-				},
-			},
-		);
-
-		expect(result.current[0].prStatuses).toEqual([
-			"draft",
-			"open",
-			"merged",
-			"closed",
-		]);
-	});
-
-	it("falls back to all chat statuses for invalid chat_status values", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route: "/agents?chat_status=bogus",
-				},
-			},
-		);
-
-		expect(result.current[0].chatStatuses).toEqual(["unread", "read"]);
-	});
-
-	it("falls back to date grouping for invalid group_by values", async () => {
-		const { result } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route: "/agents?group_by=bogus",
-				},
-			},
-		);
-
-		expect(result.current[0].groupBy).toEqual("date");
+		},
+		{
+			name: "falls back to all chat statuses for invalid chat_status values",
+			route: "/agents?chat_status=bogus",
+			expected: defaultFilters,
+		},
+		{
+			name: "falls back to date grouping for invalid group_by values",
+			route: "/agents?group_by=bogus",
+			expected: defaultFilters,
+		},
+	])("$name", async ({ route, expected }) => {
+		const { result } = await renderFilters(route);
+		expect(result.current[0]).toEqual(expected);
 	});
 
 	it("omits default values when writing filters", async () => {
-		const { result, getLocationSnapshot } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route:
-						"/agents?archived=archived&group_by=chat_status&pr_status=draft&chat_status=unread",
-				},
-			},
+		const { result, getLocationSnapshot } = await renderFilters(
+			"/agents?archived=archived&group_by=chat_status&pr_status=draft&chat_status=unread",
 		);
 
 		act(() => {
-			result.current[1]({
-				archiveStatus: "active",
-				groupBy: "date",
-				prStatuses: [],
-				chatStatuses: ["unread", "read"],
-			});
+			result.current[1](defaultFilters);
 		});
-		await waitFor(() =>
-			expect(result.current[0]).toEqual({
-				archiveStatus: "active",
-				groupBy: "date",
-				prStatuses: [],
-				chatStatuses: ["unread", "read"],
-			}),
-		);
+		await waitFor(() => expect(result.current[0]).toEqual(defaultFilters));
 
 		const { search } = getLocationSnapshot();
 		expect(search.get("archived")).toEqual(null);
@@ -165,20 +99,10 @@ describe(useAgentSidebarFilters.name, () => {
 	});
 
 	it("writes archived status filter", async () => {
-		const { result, getLocationSnapshot } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: { path: "/agents", route: "/agents" },
-			},
-		);
+		const { result, getLocationSnapshot } = await renderFilters();
 
 		act(() => {
-			result.current[1]({
-				archiveStatus: "archived",
-				groupBy: "date",
-				prStatuses: [],
-				chatStatuses: ["unread", "read"],
-			});
+			result.current[1]({ ...defaultFilters, archiveStatus: "archived" });
 		});
 		await waitFor(() =>
 			expect(result.current[0]).toMatchObject({
@@ -192,14 +116,8 @@ describe(useAgentSidebarFilters.name, () => {
 	});
 
 	it("preserves unrelated search params when writing filters", async () => {
-		const { result, getLocationSnapshot } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route: "/agents?tab=settings&foo=bar&archived=archived",
-				},
-			},
+		const { result, getLocationSnapshot } = await renderFilters(
+			"/agents?tab=settings&foo=bar&archived=archived",
 		);
 
 		act(() => {

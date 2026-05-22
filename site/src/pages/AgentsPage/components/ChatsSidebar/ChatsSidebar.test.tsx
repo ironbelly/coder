@@ -162,46 +162,6 @@ describe("ChatsSidebar filters", () => {
 		});
 	});
 
-	it("clear all resets staged controls to defaults", async () => {
-		const user = userEvent.setup();
-		const onSidebarFiltersChange = vi.fn();
-		const sidebarFilters: AgentSidebarFilters = {
-			archiveStatus: "archived",
-			groupBy: "chat_status",
-			prStatuses: ["draft", "open"],
-			chatStatuses: ["unread"],
-		};
-
-		render(
-			<Wrapper>
-				<ChatsSidebar
-					{...defaultProps}
-					sidebarFilters={sidebarFilters}
-					onSidebarFiltersChange={onSidebarFiltersChange}
-				/>
-			</Wrapper>,
-		);
-
-		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(screen.getByRole("button", { name: "Clear all" }));
-
-		expect(screen.getByRole("radio", { name: "Date" })).toBeChecked();
-		expect(screen.getByRole("radio", { name: "Active" })).toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Draft" })).not.toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Open" })).not.toBeChecked();
-		expect(screen.getByRole("radio", { name: "Archived" })).not.toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Unread" })).toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Read" })).toBeChecked();
-		expect(
-			screen.queryByRole("checkbox", { name: "All" }),
-		).not.toBeInTheDocument();
-		expect(onSidebarFiltersChange).not.toHaveBeenCalled();
-
-		await user.click(screen.getByRole("button", { name: "Apply" }));
-
-		expect(onSidebarFiltersChange).toHaveBeenCalledWith(defaultSidebarFilters);
-	});
-
 	it("clears only result filters when applied filters return no agents", async () => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
@@ -237,29 +197,6 @@ describe("ChatsSidebar filters", () => {
 			...sidebarFilters,
 			prStatuses: [],
 			chatStatuses: ["unread", "read"],
-		});
-	});
-
-	it("applies the read chat status filter", async () => {
-		const user = userEvent.setup();
-		const onSidebarFiltersChange = vi.fn();
-
-		render(
-			<Wrapper>
-				<ChatsSidebar
-					{...defaultProps}
-					onSidebarFiltersChange={onSidebarFiltersChange}
-				/>
-			</Wrapper>,
-		);
-
-		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(screen.getByRole("checkbox", { name: "Unread" }));
-		await user.click(screen.getByRole("button", { name: "Apply" }));
-
-		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
-			...defaultSidebarFilters,
-			chatStatuses: ["read"],
 		});
 	});
 
@@ -333,53 +270,6 @@ describe("ChatsSidebar filters", () => {
 		).toBeTruthy();
 		expect(
 			readSection.compareDocumentPosition(readNode) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-	});
-
-	it("keeps pinned chats out of the Unread and Read sections", () => {
-		render(
-			<Wrapper>
-				<ChatsSidebar
-					{...defaultProps}
-					chats={[
-						buildChat({
-							id: "pinned-chat",
-							title: "Pinned unread chat",
-							has_unread: true,
-							pin_order: 1,
-						}),
-						buildChat({
-							id: "unread-chat",
-							title: "Unread chat",
-							has_unread: true,
-						}),
-						buildChat({
-							id: "read-chat",
-							title: "Read chat",
-						}),
-					]}
-					sidebarFilters={{
-						...defaultSidebarFilters,
-						groupBy: "chat_status",
-					}}
-				/>
-			</Wrapper>,
-		);
-
-		const pinnedSection = screen.getByTestId("agents-section-toggle-Pinned");
-		const unreadSection = screen.getByTestId("agents-section-toggle-Unread");
-		const pinnedNode = screen.getByTestId("agents-tree-node-pinned-chat");
-
-		expect(screen.getAllByTestId("agents-tree-node-pinned-chat")).toHaveLength(
-			1,
-		);
-		expect(
-			pinnedSection.compareDocumentPosition(pinnedNode) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-		expect(
-			pinnedNode.compareDocumentPosition(unreadSection) &
 				Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});

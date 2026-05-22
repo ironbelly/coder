@@ -20,7 +20,7 @@ import {
 	SettingsIcon,
 	SquarePenIcon,
 } from "lucide-react";
-import { type FC, type RefObject, useEffect, useRef, useState } from "react";
+import { type FC, useEffect, useRef, useState } from "react";
 import { Link, type Location, NavLink } from "react-router";
 import type { Chat, ChatModelConfig } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -68,12 +68,6 @@ import { UserSidebarFooter } from "./UserSidebarFooter";
 const UNREAD_SECTION_KEY = "Unread";
 const READ_SECTION_KEY = "Read";
 
-type ChatSection = Readonly<{
-	key: string;
-	label: string;
-	chats: readonly Chat[];
-}>;
-
 interface ChatsPanelProps {
 	readonly chats: readonly Chat[];
 	readonly chatErrorReasons: Record<string, string>;
@@ -109,302 +103,6 @@ interface ChatsPanelProps {
 	readonly isChatsActive: boolean;
 	readonly location: Location;
 }
-
-type ChatsPanelHeaderProps = Readonly<{
-	isChatsActive: boolean;
-	isCreating: boolean;
-	isSettingsPanel: boolean;
-	location: Location;
-	locationSearch: string;
-	onBeforeNewAgent?: () => void;
-	onCollapse?: () => void;
-}>;
-
-const ChatsPanelHeader: FC<ChatsPanelHeaderProps> = ({
-	isChatsActive,
-	isCreating,
-	isSettingsPanel,
-	location,
-	locationSearch,
-	onBeforeNewAgent,
-	onCollapse,
-}) => {
-	return (
-		<div className="hidden border-b border-border-default px-2 py-1.5 sm:block">
-			<div className="flex items-center justify-between mb-2.5">
-				<div className="flex items-center gap-2">
-					<NavLink to="/workspaces" className="inline-flex">
-						<ProductLogo className="size-6" />
-					</NavLink>
-					<FeatureStageBadge contentType="beta" size="xs" />
-				</div>
-				<div className="flex items-center gap-0.5 -mr-1.5">
-					<Button
-						asChild
-						variant="subtle"
-						size="icon"
-						aria-label="Settings"
-						className={cn(
-							"h-7 w-7 min-w-0 text-content-secondary hover:text-content-primary",
-							isSettingsPanel && "text-content-primary",
-						)}
-					>
-						<Link
-							to="/agents/settings"
-							state={{ from: location.pathname + locationSearch }}
-						>
-							<SettingsIcon />
-						</Link>
-					</Button>
-					{onCollapse && (
-						<Button
-							variant="subtle"
-							size="icon"
-							onClick={onCollapse}
-							aria-label="Collapse sidebar"
-							className="h-7 w-7 min-w-0 text-content-secondary hover:text-content-primary"
-						>
-							<PanelLeftCloseIcon />
-						</Button>
-					)}
-				</div>
-			</div>
-			<SettingsNavItem
-				icon={SquarePenIcon}
-				label="New Agent"
-				active={isChatsActive}
-				to={{ pathname: "/agents", search: locationSearch }}
-				onClick={onBeforeNewAgent}
-				disabled={isCreating}
-			/>
-		</div>
-	);
-};
-
-type ChatsToolbarProps = Readonly<{
-	sidebarFilters: AgentSidebarFilters;
-	onSidebarFiltersChange: (filters: AgentSidebarFilters) => void;
-	onOpenSearchDialog?: () => void;
-}>;
-
-const ChatsToolbar: FC<ChatsToolbarProps> = ({
-	sidebarFilters,
-	onSidebarFiltersChange,
-	onOpenSearchDialog,
-}) => {
-	return (
-		<div className="ml-2.5 mr-2 flex h-7 items-center justify-between">
-			<h2 className="m-0 text-sm font-normal leading-6 text-content-primary">
-				Chats
-			</h2>
-			<div className="flex flex-row -space-x-1">
-				<Tooltip delayDuration={500}>
-					<TooltipTrigger asChild>
-						<Button
-							variant="subtle"
-							size="icon"
-							aria-label="Search chats"
-							onClick={onOpenSearchDialog}
-							className="h-7 w-7 justify-end px-0"
-						>
-							<SearchIcon />
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent side="bottom" align="end">
-						<span className="flex items-center gap-1">
-							<KbdGroup>
-								<Kbd>{getOSKey()}</Kbd>
-								<Kbd>K</Kbd>
-							</KbdGroup>
-							<span>Search chats</span>
-						</span>
-					</TooltipContent>
-				</Tooltip>
-				<FilterPopover
-					filters={sidebarFilters}
-					onFiltersChange={onSidebarFiltersChange}
-				/>
-			</div>
-		</div>
-	);
-};
-
-type ChatsLoadStateProps = Readonly<{
-	isLoading: boolean;
-	loadError?: unknown;
-	onRetryLoad?: () => void;
-}>;
-
-const ChatsLoadState: FC<ChatsLoadStateProps> = ({
-	isLoading,
-	loadError,
-	onRetryLoad,
-}) => {
-	if (loadError) {
-		return (
-			<div className="space-y-3 px-1">
-				<ErrorAlert error={loadError} />
-				{onRetryLoad && (
-					<Button size="sm" variant="outline" onClick={onRetryLoad}>
-						Retry
-					</Button>
-				)}
-			</div>
-		);
-	}
-
-	if (!isLoading) {
-		return null;
-	}
-
-	return (
-		<>
-			<Skeleton className="ml-2.5 h-3.5 w-16" />
-			<div className="flex flex-col gap-0.5">
-				{Array.from({ length: 6 }, (_, i) => (
-					<div key={i} className="flex items-start gap-2 rounded-md px-2 py-1">
-						<Skeleton className="mt-0.5 h-5 w-5 shrink-0 rounded-md" />
-						<div className="min-w-0 flex-1 space-y-1.5">
-							<Skeleton
-								className="h-3.5"
-								style={{ width: `${55 + ((i * 17) % 35)}%` }}
-							/>
-							<Skeleton className="h-3 w-20" />
-						</div>
-					</div>
-				))}
-			</div>
-		</>
-	);
-};
-
-type ChatsEmptyStateProps = Readonly<{
-	message: string;
-	actionLabel: string;
-	onAction: () => void;
-}>;
-
-const ChatsEmptyState: FC<ChatsEmptyStateProps> = ({
-	message,
-	actionLabel,
-	onAction,
-}) => {
-	return (
-		<div className="rounded-lg border border-dashed border-border-default bg-surface-primary p-4 text-center text-xs text-content-secondary">
-			<p className="m-0">{message}</p>
-			<button
-				type="button"
-				className="mt-2 cursor-pointer border-none bg-transparent p-0 text-xs text-content-secondary hover:text-content-primary hover:underline"
-				onClick={onAction}
-			>
-				{actionLabel}
-			</button>
-		</div>
-	);
-};
-
-type PinnedChatsSectionProps = Readonly<{
-	pinnedChatsCount: number;
-	sortedPinnedChats: readonly Chat[];
-	pinnedChatIds: string[];
-	isCollapsed: boolean;
-	disablePinnedReordering: boolean;
-	sensors: ReturnType<typeof useSensors>;
-	pinnedContainerRef: RefObject<HTMLDivElement | null>;
-	onToggle: () => void;
-	onDragEnd: (event: DragEndEvent) => void;
-}>;
-
-const PinnedChatsSection: FC<PinnedChatsSectionProps> = ({
-	pinnedChatsCount,
-	sortedPinnedChats,
-	pinnedChatIds,
-	isCollapsed,
-	disablePinnedReordering,
-	sensors,
-	pinnedContainerRef,
-	onToggle,
-	onDragEnd,
-}) => {
-	if (pinnedChatsCount === 0) {
-		return null;
-	}
-
-	return (
-		<div className="[&:not(:first-child)]:mt-3">
-			<ChatSectionHeader
-				label={PINNED_SECTION_KEY}
-				count={pinnedChatsCount}
-				expanded={!isCollapsed}
-				onToggle={onToggle}
-				testId={getSectionToggleTestId(PINNED_SECTION_KEY)}
-			/>
-			{!isCollapsed &&
-				(disablePinnedReordering ? (
-					<div className="flex flex-col gap-0.5">
-						{sortedPinnedChats.map((chat) => (
-							<ChatTreeNode key={chat.id} chat={chat} isChildNode={false} />
-						))}
-					</div>
-				) : (
-					<DndContext
-						sensors={sensors}
-						collisionDetection={closestCenter}
-						onDragEnd={onDragEnd}
-					>
-						<SortableContext
-							items={pinnedChatIds}
-							strategy={verticalListSortingStrategy}
-						>
-							<div ref={pinnedContainerRef} className="flex flex-col gap-0.5">
-								{sortedPinnedChats.map((chat) => (
-									<SortableChatTreeNode key={chat.id} chat={chat} />
-								))}
-							</div>
-						</SortableContext>
-					</DndContext>
-				))}
-		</div>
-	);
-};
-
-type ChatSectionsListProps = Readonly<{
-	sections: readonly ChatSection[];
-	collapsedSections: Record<string, boolean>;
-	onToggleSection: (sectionKey: string) => void;
-}>;
-
-const ChatSectionsList: FC<ChatSectionsListProps> = ({
-	sections,
-	collapsedSections,
-	onToggleSection,
-}) => {
-	return (
-		<>
-			{sections.map((section) => {
-				const isSectionExpanded = !collapsedSections[section.key];
-				return (
-					<div key={section.key} className="[&:not(:first-child)]:mt-3">
-						<ChatSectionHeader
-							label={section.label}
-							count={section.chats.length}
-							expanded={isSectionExpanded}
-							onToggle={() => onToggleSection(section.key)}
-							testId={getSectionToggleTestId(section.key)}
-						/>
-						{isSectionExpanded && (
-							<div className="flex flex-col gap-0.5">
-								{section.chats.map((chat) => (
-									<ChatTreeNode key={chat.id} chat={chat} isChildNode={false} />
-								))}
-							</div>
-						)}
-					</div>
-				);
-			})}
-		</>
-	);
-};
 
 export const ChatsPanel: FC<ChatsPanelProps> = ({
 	chats,
@@ -615,7 +313,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 		onOpenRenameDialog,
 	};
 
-	const chatSections: readonly ChatSection[] = (
+	const chatSections = (
 		sidebarFilters.groupBy === "chat_status"
 			? [
 					{
@@ -671,15 +369,54 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 			aria-hidden={isSettingsPanel}
 			inert={isSettingsPanel ? true : undefined}
 		>
-			<ChatsPanelHeader
-				isChatsActive={isChatsActive}
-				isCreating={isCreating}
-				isSettingsPanel={isSettingsPanel}
-				location={location}
-				locationSearch={locationSearch}
-				onBeforeNewAgent={onBeforeNewAgent}
-				onCollapse={onCollapse}
-			/>
+			<div className="hidden border-b border-border-default px-2 py-1.5 sm:block">
+				<div className="flex items-center justify-between mb-2.5">
+					<div className="flex items-center gap-2">
+						<NavLink to="/workspaces" className="inline-flex">
+							<ProductLogo className="size-6" />
+						</NavLink>
+						<FeatureStageBadge contentType="beta" size="xs" />
+					</div>
+					<div className="flex items-center gap-0.5 -mr-1.5">
+						<Button
+							asChild
+							variant="subtle"
+							size="icon"
+							aria-label="Settings"
+							className={cn(
+								"h-7 w-7 min-w-0 text-content-secondary hover:text-content-primary",
+								isSettingsPanel && "text-content-primary",
+							)}
+						>
+							<Link
+								to="/agents/settings"
+								state={{ from: location.pathname + locationSearch }}
+							>
+								<SettingsIcon />
+							</Link>
+						</Button>
+						{onCollapse && (
+							<Button
+								variant="subtle"
+								size="icon"
+								onClick={onCollapse}
+								aria-label="Collapse sidebar"
+								className="h-7 w-7 min-w-0 text-content-secondary hover:text-content-primary"
+							>
+								<PanelLeftCloseIcon />
+							</Button>
+						)}
+					</div>
+				</div>
+				<SettingsNavItem
+					icon={SquarePenIcon}
+					label="New Agent"
+					active={isChatsActive}
+					to={{ pathname: "/agents", search: locationSearch }}
+					onClick={onBeforeNewAgent}
+					disabled={isCreating}
+				/>
+			</div>
 			<div className="relative min-h-0 flex-1">
 				<ScrollArea
 					className="h-full [&_[data-radix-scroll-area-viewport]>div]:!block"
@@ -691,43 +428,160 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 					)}
 				>
 					<div className="flex flex-col gap-2 px-2 pb-3 pt-6">
-						<ChatsToolbar
-							sidebarFilters={sidebarFilters}
-							onSidebarFiltersChange={onSidebarFiltersChange}
-							onOpenSearchDialog={onOpenSearchDialog}
-						/>
-						<ChatsLoadState
-							loadError={loadError}
-							isLoading={isLoading}
-							onRetryLoad={onRetryLoad}
-						/>
-						{!loadError && !isLoading && (
+						<div className="ml-2.5 mr-2 flex h-7 items-center justify-between">
+							<h2 className="m-0 text-sm font-normal leading-6 text-content-primary">
+								Chats
+							</h2>
+							<div className="flex flex-row -space-x-1">
+								<Tooltip delayDuration={500}>
+									<TooltipTrigger asChild>
+										<Button
+											variant="subtle"
+											size="icon"
+											aria-label="Search chats"
+											onClick={onOpenSearchDialog}
+											className="h-7 w-7 justify-end px-0"
+										>
+											<SearchIcon />
+										</Button>
+									</TooltipTrigger>
+									<TooltipContent side="bottom" align="end">
+										<span className="flex items-center gap-1">
+											<KbdGroup>
+												<Kbd>{getOSKey()}</Kbd>
+												<Kbd>K</Kbd>
+											</KbdGroup>
+											<span>Search chats</span>
+										</span>
+									</TooltipContent>
+								</Tooltip>
+								<FilterPopover
+									filters={sidebarFilters}
+									onFiltersChange={onSidebarFiltersChange}
+								/>
+							</div>
+						</div>
+						{loadError ? (
+							<div className="space-y-3 px-1">
+								<ErrorAlert error={loadError} />
+								{onRetryLoad && (
+									<Button size="sm" variant="outline" onClick={onRetryLoad}>
+										Retry
+									</Button>
+								)}
+							</div>
+						) : isLoading ? (
+							<>
+								<Skeleton className="ml-2.5 h-3.5 w-16" />
+								<div className="flex flex-col gap-0.5">
+									{Array.from({ length: 6 }, (_, i) => (
+										<div
+											key={i}
+											className="flex items-start gap-2 rounded-md px-2 py-1"
+										>
+											<Skeleton className="mt-0.5 h-5 w-5 shrink-0 rounded-md" />
+											<div className="min-w-0 flex-1 space-y-1.5">
+												<Skeleton
+													className="h-3.5"
+													style={{ width: `${55 + ((i * 17) % 35)}%` }}
+												/>
+												<Skeleton className="h-3 w-20" />
+											</div>
+										</div>
+									))}
+								</div>
+							</>
+						) : (
 							<ChatTreeContext value={chatTreeCtx}>
 								<div className="pb-2">
 									{isShowingEmptyState ? (
-										<ChatsEmptyState
-											message={emptyStateMessage}
-											actionLabel={emptyStateActionLabel}
-											onAction={handleEmptyStateAction}
-										/>
+										<div className="rounded-lg border border-dashed border-border-default bg-surface-primary p-4 text-center text-xs text-content-secondary">
+											<p className="m-0">{emptyStateMessage}</p>
+											<button
+												type="button"
+												className="mt-2 cursor-pointer border-none bg-transparent p-0 text-xs text-content-secondary hover:text-content-primary hover:underline"
+												onClick={handleEmptyStateAction}
+											>
+												{emptyStateActionLabel}
+											</button>
+										</div>
 									) : (
 										<>
-											<PinnedChatsSection
-												pinnedChatsCount={pinnedChats.length}
-												sortedPinnedChats={sortedPinnedChats}
-												pinnedChatIds={pinnedChatIds}
-												isCollapsed={collapsedSections[PINNED_SECTION_KEY]}
-												disablePinnedReordering={disablePinnedReordering}
-												sensors={sensors}
-												pinnedContainerRef={pinnedContainerRef}
-												onToggle={() => toggleSection(PINNED_SECTION_KEY)}
-												onDragEnd={handleDragEnd}
-											/>
-											<ChatSectionsList
-												sections={chatSections}
-												collapsedSections={collapsedSections}
-												onToggleSection={toggleSection}
-											/>
+											{pinnedChats.length > 0 && (
+												<div className="[&:not(:first-child)]:mt-3">
+													<ChatSectionHeader
+														label={PINNED_SECTION_KEY}
+														count={pinnedChats.length}
+														expanded={!collapsedSections[PINNED_SECTION_KEY]}
+														onToggle={() => toggleSection(PINNED_SECTION_KEY)}
+														testId={getSectionToggleTestId(PINNED_SECTION_KEY)}
+													/>
+													{!collapsedSections[PINNED_SECTION_KEY] &&
+														(disablePinnedReordering ? (
+															<div className="flex flex-col gap-0.5">
+																{sortedPinnedChats.map((chat) => (
+																	<ChatTreeNode
+																		key={chat.id}
+																		chat={chat}
+																		isChildNode={false}
+																	/>
+																))}
+															</div>
+														) : (
+															<DndContext
+																sensors={sensors}
+																collisionDetection={closestCenter}
+																onDragEnd={handleDragEnd}
+															>
+																<SortableContext
+																	items={pinnedChatIds}
+																	strategy={verticalListSortingStrategy}
+																>
+																	<div
+																		ref={pinnedContainerRef}
+																		className="flex flex-col gap-0.5"
+																	>
+																		{sortedPinnedChats.map((chat) => (
+																			<SortableChatTreeNode
+																				key={chat.id}
+																				chat={chat}
+																			/>
+																		))}
+																	</div>
+																</SortableContext>
+															</DndContext>
+														))}
+												</div>
+											)}
+											{chatSections.map((section) => {
+												const isSectionExpanded =
+													!collapsedSections[section.key];
+												return (
+													<div
+														key={section.key}
+														className="[&:not(:first-child)]:mt-3"
+													>
+														<ChatSectionHeader
+															label={section.label}
+															count={section.chats.length}
+															expanded={isSectionExpanded}
+															onToggle={() => toggleSection(section.key)}
+															testId={getSectionToggleTestId(section.key)}
+														/>
+														{isSectionExpanded && (
+															<div className="flex flex-col gap-0.5">
+																{section.chats.map((chat) => (
+																	<ChatTreeNode
+																		key={chat.id}
+																		chat={chat}
+																		isChildNode={false}
+																	/>
+																))}
+															</div>
+														)}
+													</div>
+												);
+											})}
 										</>
 									)}
 								</div>

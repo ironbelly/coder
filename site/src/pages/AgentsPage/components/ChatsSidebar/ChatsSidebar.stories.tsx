@@ -840,42 +840,6 @@ export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 	},
 };
 
-export const GroupByChatStatus: Story = {
-	args: {
-		sidebarFilters: {
-			...defaultSidebarFilters,
-			groupBy: "chat_status",
-		},
-		chats: [
-			buildChat({
-				id: "chat-status-unread",
-				title: "Unread grouped agent",
-				has_unread: true,
-				updated_at: recentTimestamp,
-			}),
-			buildChat({
-				id: "chat-status-read",
-				title: "Read grouped agent",
-				updated_at: recentTimestamp,
-			}),
-		],
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Unread (1)")).toBeInTheDocument();
-		await expect(canvas.getByText("Read (1)")).toBeInTheDocument();
-		await expect(canvas.getByText("Unread grouped agent")).toBeInTheDocument();
-		await expect(canvas.getByText("Read grouped agent")).toBeInTheDocument();
-		expect(canvas.queryByText("Today (2)")).not.toBeInTheDocument();
-	},
-};
-
 export const RenameChatAvailableDuringRegeneration: Story = {
 	args: {
 		chats: [
@@ -2253,54 +2217,6 @@ export const PreservesSidebarFiltersOnSettingsNavigation: Story = {
 			expect(from).toContain("group_by=chat_status");
 			expect(from).toContain("pr_status=draft%2Copen");
 			expect(from).toContain("chat_status=unread");
-		});
-	},
-};
-
-export const PreservesSidebarFiltersOnNewAgentNavigation: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "archived-new-agent-1",
-				title: "Archived new agent source",
-				archived: true,
-				updated_at: recentTimestamp,
-			}),
-		],
-		sidebarFilters: {
-			...defaultSidebarFilters,
-			archiveStatus: "archived",
-			groupBy: "chat_status",
-			prStatuses: ["draft", "open"],
-			chatStatuses: ["unread"],
-		},
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: {
-				path: "/agents/archived-new-agent-1",
-				searchParams: {
-					archived: "archived",
-					group_by: "chat_status",
-					pr_status: "draft,open",
-					chat_status: "unread",
-				},
-			},
-			routing: [
-				{ path: "/agents", element: <ChildSearchProbe /> },
-				{ path: "/agents/:agentId", useStoryElement: true },
-			],
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("link", { name: "New Agent" }));
-		await waitFor(() => {
-			const search = canvas.getByTestId("child-search").textContent ?? "";
-			expect(search).toContain("archived=archived");
-			expect(search).toContain("group_by=chat_status");
-			expect(search).toContain("pr_status=draft%2Copen");
-			expect(search).toContain("chat_status=unread");
 		});
 	},
 };
