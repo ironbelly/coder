@@ -21,6 +21,16 @@ import (
 
 const aibridgeLocalBaseURL = "http://coder-aibridge"
 
+type delegatedAPIKeyRoundTripper struct {
+	base     http.RoundTripper
+	apiKeyID string
+}
+
+func (t *delegatedAPIKeyRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := aibridge.WithDelegatedAPIKeyID(req.Context(), t.apiKeyID)
+	return t.base.RoundTrip(req.Clone(ctx))
+}
+
 type modelRoute struct {
 	AIProviderID   uuid.UUID
 	AIProviderType database.AIProviderType
@@ -77,15 +87,14 @@ func (p *Server) newModelFromConfig(
 		if err != nil {
 			return nil, debugEnabled, xerrors.Errorf("create AI Gateway transport: %w", err)
 		}
+		delegatedRT := &delegatedAPIKeyRoundTripper{base: rt, apiKeyID: apiKeyID}
 		if debugEnabled {
-			httpClient = &http.Client{Transport: &chatdebug.RecordingTransport{Base: rt}}
+			httpClient = &http.Client{Transport: &chatdebug.RecordingTransport{Base: delegatedRT}}
 		} else {
-			httpClient = &http.Client{Transport: rt}
+			httpClient = &http.Client{Transport: delegatedRT}
 		}
 
 		providerHint, providerKeys = aibridgeModelProviderInput(route.AIProviderType, providerKeys)
-		extraHeaders = cloneHeaders(extraHeaders)
-		extraHeaders[aibridge.HeaderCoderDelegatedKeyID] = apiKeyID
 	} else if debugEnabled {
 		httpClient = &http.Client{Transport: &chatdebug.RecordingTransport{}}
 	}
@@ -158,14 +167,6 @@ func aibridgeBaseURLForProviderType(providerType database.AIProviderType) string
 	default:
 		return aibridgeLocalBaseURL + "/openai/v1"
 	}
-}
-
-func cloneHeaders(headers map[string]string) map[string]string {
-	cloned := make(map[string]string, len(headers)+1)
-	for k, v := range headers {
-		cloned[k] = v
-	}
-	return cloned
 }
 
 func cloneProviderAPIKeys(keys chatprovider.ProviderAPIKeys) chatprovider.ProviderAPIKeys {

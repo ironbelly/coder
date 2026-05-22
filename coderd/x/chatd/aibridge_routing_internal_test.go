@@ -126,14 +126,24 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	})
 }
 
-func TestAIBridgeDelegatedHeaderEmission(t *testing.T) {
+func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 	t.Parallel()
 
 	providerID := uuid.New()
 	apiKeyID := "delegated" + "-key-id"
-	seen := make(chan http.Header, 1)
+	type seenRequest struct {
+		headers  http.Header
+		apiKeyID string
+		ok       bool
+	}
+	seen := make(chan seenRequest, 1)
 	factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		seen <- req.Header.Clone()
+		gotAPIKeyID, ok := aibridge.DelegatedAPIKeyIDFromContext(req.Context())
+		seen <- seenRequest{
+			headers:  req.Header.Clone(),
+			apiKeyID: gotAPIKeyID,
+			ok:       ok,
+		}
 		body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"gpt-4","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -160,8 +170,10 @@ func TestAIBridgeDelegatedHeaderEmission(t *testing.T) {
 	}}})
 	require.NoError(t, err)
 
-	headers := <-seen
+	got := <-seen
 	require.Equal(t, providerID, factory.providerID)
 	require.Equal(t, aibridge.SourceAgents, factory.source)
-	require.Equal(t, apiKeyID, headers.Get(aibridge.HeaderCoderDelegatedKeyID))
+	require.True(t, got.ok)
+	require.Equal(t, apiKeyID, got.apiKeyID)
+	require.Empty(t, got.headers.Get("X-Coder-AI-Governance-Delegated-Key-Id"))
 }

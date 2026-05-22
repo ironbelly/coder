@@ -75,6 +75,32 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 	})
 }
 
+func TestInMemoryRoundTripper_PreservesDelegatedAPIKeyID(t *testing.T) {
+	t.Parallel()
+
+	apiKeyID := "delegated" + "-api-key-id"
+	gotAPIKeyID := make(chan string, 1)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := aibridge.DelegatedAPIKeyIDFromContext(r.Context())
+		require.True(t, ok)
+		gotAPIKeyID <- id
+		w.WriteHeader(http.StatusOK)
+	})
+
+	rt, err := aibridged.NewTransportFactory(handler).TransportFor(uuid.New(), aibridge.SourceAgents)
+	require.NoError(t, err)
+
+	ctx := aibridge.WithDelegatedAPIKeyID(testutil.Context(t, testutil.WaitShort), apiKeyID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aibridge/v1/test", nil)
+	require.NoError(t, err)
+
+	resp, err := rt.RoundTrip(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.Equal(t, apiKeyID, <-gotAPIKeyID)
+}
+
 func TestInMemoryRoundTripper_PassesHeadersAndStatus(t *testing.T) {
 	t.Parallel()
 
