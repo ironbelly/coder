@@ -45,24 +45,29 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("AttachesSourceToContext", func(t *testing.T) {
+	t.Run("AttachesRoutingContext", func(t *testing.T) {
 		t.Parallel()
 
 		providerID := uuid.New()
+		apiKeyID := "delegated" + "-api-key-id"
 		gotSource := make(chan aibridge.Source, 1)
 		gotProviderID := make(chan uuid.UUID, 1)
+		gotAPIKeyID := make(chan string, 1)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			gotSource <- aibridge.SourceFromContext(r.Context())
 			id, ok := aibridge.ProviderIDFromContext(r.Context())
 			require.True(t, ok)
 			gotProviderID <- id
+			apiKeyID, ok := aibridge.DelegatedAPIKeyIDFromContext(r.Context())
+			require.True(t, ok)
+			gotAPIKeyID <- apiKeyID
 			w.WriteHeader(http.StatusOK)
 		})
 
 		rt, err := aibridged.NewTransportFactory(handler).TransportFor(providerID, aibridge.SourceAgents)
 		require.NoError(t, err)
 
-		ctx := testutil.Context(t, testutil.WaitShort)
+		ctx := aibridge.WithDelegatedAPIKeyID(testutil.Context(t, testutil.WaitShort), apiKeyID)
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aibridge/v1/test", nil)
 		require.NoError(t, err)
 
@@ -72,33 +77,8 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 
 		require.Equal(t, aibridge.SourceAgents, <-gotSource)
 		require.Equal(t, providerID, <-gotProviderID)
+		require.Equal(t, apiKeyID, <-gotAPIKeyID)
 	})
-}
-
-func TestInMemoryRoundTripper_PreservesDelegatedAPIKeyID(t *testing.T) {
-	t.Parallel()
-
-	apiKeyID := "delegated" + "-api-key-id"
-	gotAPIKeyID := make(chan string, 1)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, ok := aibridge.DelegatedAPIKeyIDFromContext(r.Context())
-		require.True(t, ok)
-		gotAPIKeyID <- id
-		w.WriteHeader(http.StatusOK)
-	})
-
-	rt, err := aibridged.NewTransportFactory(handler).TransportFor(uuid.New(), aibridge.SourceAgents)
-	require.NoError(t, err)
-
-	ctx := aibridge.WithDelegatedAPIKeyID(testutil.Context(t, testutil.WaitShort), apiKeyID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://aibridge/v1/test", nil)
-	require.NoError(t, err)
-
-	resp, err := rt.RoundTrip(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-
-	require.Equal(t, apiKeyID, <-gotAPIKeyID)
 }
 
 func TestInMemoryRoundTripper_PassesHeadersAndStatus(t *testing.T) {

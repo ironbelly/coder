@@ -132,17 +132,17 @@ func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 	providerID := uuid.New()
 	apiKeyID := "delegated" + "-key-id"
 	type seenRequest struct {
-		headers  http.Header
-		apiKeyID string
-		ok       bool
+		apiKeyID        string
+		ok              bool
+		delegatedHeader string
 	}
 	seen := make(chan seenRequest, 1)
 	factory := &aibridgeTestFactory{rt: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		gotAPIKeyID, ok := aibridge.DelegatedAPIKeyIDFromContext(req.Context())
 		seen <- seenRequest{
-			headers:  req.Header.Clone(),
-			apiKeyID: gotAPIKeyID,
-			ok:       ok,
+			apiKeyID:        gotAPIKeyID,
+			ok:              ok,
+			delegatedHeader: req.Header.Get("X-Coder-AI-Governance-Delegated-Key-Id"),
 		}
 		body := `{"id":"resp_test","object":"response","created_at":0,"status":"completed","model":"gpt-4","output":[{"id":"msg_test","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 		return &http.Response{
@@ -175,5 +175,5 @@ func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 	require.Equal(t, aibridge.SourceAgents, factory.source)
 	require.True(t, got.ok)
 	require.Equal(t, apiKeyID, got.apiKeyID)
-	require.Empty(t, got.headers.Get("X-Coder-AI-Governance-Delegated-Key-Id"))
+	require.Empty(t, got.delegatedHeader)
 }

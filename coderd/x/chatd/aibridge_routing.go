@@ -28,7 +28,7 @@ type delegatedAPIKeyRoundTripper struct {
 
 func (t *delegatedAPIKeyRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := aibridge.WithDelegatedAPIKeyID(req.Context(), t.apiKeyID)
-	return t.base.RoundTrip(req.Clone(ctx))
+	return t.base.RoundTrip(req.WithContext(ctx))
 }
 
 type modelRoute struct {
