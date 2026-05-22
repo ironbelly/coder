@@ -1,7 +1,6 @@
 package chatd
 
 import (
-	"context"
 	"database/sql"
 	"io"
 	"net/http"
@@ -155,7 +154,7 @@ func TestAIBridgeDelegatedHeaderEmission(t *testing.T) {
 		APIKeyID:       apiKeyID,
 	})
 	require.NoError(t, err)
-	_, err = model.Generate(context.Background(), fantasy.Call{Prompt: []fantasy.Message{{
+	_, err = model.Generate(t.Context(), fantasy.Call{Prompt: []fantasy.Message{{
 		Role:    fantasy.MessageRoleUser,
 		Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hello"}},
 	}}})
