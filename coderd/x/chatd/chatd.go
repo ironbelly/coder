@@ -391,7 +391,12 @@ func (p *Server) resolveAdvisorModelOverrideStrict(
 		}
 	}
 
-	providerHint, route, err := p.modelRouteForConfig(ctx, overrideConfig)
+	providerHint, overrideKeys, route, err := p.resolveModelConfigProviderHintKeysAndRoute(
+		ctx,
+		chat.OwnerID,
+		overrideConfig,
+		providerKeys,
+	)
 	if err != nil {
 		if p.shouldRouteModelsThroughAIBridge() && overrideConfig.AIProviderID.Valid {
 			return nil, codersdk.ChatModelCallConfig{}, xerrors.Errorf("resolve advisor override route: %w", err)
@@ -409,7 +414,7 @@ func (p *Server) resolveAdvisorModelOverrideStrict(
 		chat,
 		providerHint,
 		overrideConfig.Model,
-		providerKeys,
+		overrideKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
 		route,
