@@ -4050,7 +4050,7 @@ Write out the current server config as YAML to stdout.`,
 		},
 		{
 			Name:        "Chat: AI Gateway Routing Enabled",
-			Description: "Route chat model requests through AI Gateway. When disabled, chatd calls providers directly.",
+			Description: "Route chat model requests through AI Gateway. When disabled, chat calls AI providers directly. Pending chats that lack API key metadata may need retrying or temporary direct routing.",
 			Flag:        "chat-ai-gateway-routing-enabled",
 			Env:         "CODER_CHAT_AI_GATEWAY_ROUTING_ENABLED",
 			Value:       &c.AI.Chat.AIGatewayRoutingEnabled,

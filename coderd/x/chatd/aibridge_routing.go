@@ -19,7 +19,13 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 )
 
-const aibridgeLocalBaseURL = "http://coder-aibridge"
+const (
+	aibridgeLocalBaseURL = "http://coder-aibridge"
+	// aibridgePlaceholderAPIKey satisfies fantasy clients that require a
+	// non-empty API key. Aibridge receives the real provider credential through
+	// provider keys when one is available, or looks up provider credentials by ID.
+	aibridgePlaceholderAPIKey = "coder-aibridge"
+)
 
 type delegatedAPIKeyRoundTripper struct {
 	base     http.RoundTripper
@@ -32,17 +38,26 @@ func (t *delegatedAPIKeyRoundTripper) RoundTrip(req *http.Request) (*http.Respon
 }
 
 type modelRoute struct {
-	AIProviderID   uuid.UUID
-	AIProviderType database.AIProviderType
-	APIKeyID       string
+	aiProviderID   uuid.UUID
+	aiProviderType database.AIProviderType
+	apiKeyID       string
+	baseURL        string
+}
+
+func modelRouteFromAIProvider(provider database.AIProvider) modelRoute {
+	return modelRoute{
+		aiProviderID:   provider.ID,
+		aiProviderType: provider.Type,
+		baseURL:        provider.BaseUrl,
+	}
 }
 
 func (p *Server) shouldRouteModelsThroughAIBridge() bool {
-	return p.aibridgeRoutingEnabled
+	return p.aiGatewayRoutingEnabled
 }
 
 func (r modelRoute) hasProviderID() bool {
-	return r.AIProviderID != uuid.Nil
+	return r.aiProviderID != uuid.Nil
 }
 
 func (p *Server) newModelFromConfig(
@@ -63,7 +78,7 @@ func (p *Server) newModelFromConfig(
 		if !route.hasProviderID() {
 			return nil, debugEnabled, xerrors.New("AI Gateway routing requires a concrete AI provider")
 		}
-		apiKeyID := route.APIKeyID
+		apiKeyID := route.apiKeyID
 		if apiKeyID == "" {
 			var err error
 			apiKeyID, err = p.activeTurnAPIKeyID(ctx, chat.ID)
@@ -83,7 +98,7 @@ func (p *Server) newModelFromConfig(
 		if factory == nil || *factory == nil {
 			return nil, debugEnabled, xerrors.New("AI Gateway transport factory is not configured")
 		}
-		rt, err := (*factory).TransportFor(route.AIProviderID, aibridge.SourceAgents)
+		rt, err := (*factory).TransportFor(route.aiProviderID, aibridge.SourceAgents)
 		if err != nil {
 			return nil, debugEnabled, xerrors.Errorf("create AI Gateway transport: %w", err)
 		}
@@ -94,7 +109,7 @@ func (p *Server) newModelFromConfig(
 			httpClient = &http.Client{Transport: delegatedRT}
 		}
 
-		providerHint, providerKeys = aibridgeModelProviderInput(route.AIProviderType, providerKeys)
+		providerHint, providerKeys = aibridgeModelProviderInput(route.aiProviderType, providerKeys)
 	} else if debugEnabled {
 		httpClient = &http.Client{Transport: &chatdebug.RecordingTransport{}}
 	}
@@ -128,25 +143,27 @@ func aibridgeModelProviderInput(
 	providerType database.AIProviderType,
 	providerKeys chatprovider.ProviderAPIKeys,
 ) (string, chatprovider.ProviderAPIKeys) {
-	formatProvider := aibridgeFantasyProviderForType(providerType)
+	fantasyProvider := aibridgeFantasyProviderForType(providerType)
 	keys := cloneProviderAPIKeys(providerKeys)
 	originalProvider := chatprovider.NormalizeProvider(string(providerType))
 	if originalProvider != "" {
-		if key := providerKeys.APIKey(originalProvider); key != "" && keys.APIKey(formatProvider) == "" {
-			keys.ByProvider[formatProvider] = key
+		if key := providerKeys.APIKey(originalProvider); key != "" && keys.APIKey(fantasyProvider) == "" {
+			keys.ByProvider[fantasyProvider] = key
 		}
 	}
-	if keys.APIKey(formatProvider) == "" {
-		keys.ByProvider[formatProvider] = "coder-aibridge"
+	if keys.APIKey(fantasyProvider) == "" {
+		keys.ByProvider[fantasyProvider] = aibridgePlaceholderAPIKey
 	}
-	keys.BaseURLByProvider[formatProvider] = aibridgeBaseURLForProviderType(providerType)
-	switch formatProvider {
-	case fantasyopenai.Name:
-		keys.OpenAI = keys.ByProvider[formatProvider]
-	case fantasyanthropic.Name:
-		keys.Anthropic = keys.ByProvider[formatProvider]
+	keys.BaseURLByProvider[fantasyProvider] = aibridgeBaseURLForProviderType(providerType)
+	if key := keys.ByProvider[fantasyProvider]; key != "" {
+		switch fantasyProvider {
+		case fantasyopenai.Name:
+			keys.OpenAI = key
+		case fantasyanthropic.Name:
+			keys.Anthropic = key
+		}
 	}
-	return formatProvider, keys
+	return fantasyProvider, keys
 }
 
 func aibridgeFantasyProviderForType(providerType database.AIProviderType) string {
@@ -182,7 +199,11 @@ func cloneProviderAPIKeys(keys chatprovider.ProviderAPIKeys) chatprovider.Provid
 }
 
 func (p *Server) activeTurnAPIKeyID(ctx context.Context, chatID uuid.UUID) (string, error) {
-	apiKeyID, err := p.db.GetLatestChatUserMessageAPIKeyID(ctx, chatID)
+	return activeTurnAPIKeyIDFromStore(ctx, p.db, chatID)
+}
+
+func activeTurnAPIKeyIDFromStore(ctx context.Context, store database.Store, chatID uuid.UUID) (string, error) {
+	apiKeyID, err := store.GetLatestChatUserMessageAPIKeyID(ctx, chatID)
 	if err != nil {
 		if xerrors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -195,27 +216,17 @@ func (p *Server) activeTurnAPIKeyID(ctx context.Context, chatID uuid.UUID) (stri
 	return apiKeyID.String, nil
 }
 
-func activeTurnAPIKeyIDFromMessages(messages []database.ChatMessage) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		msg := messages[i]
-		if msg.Role != database.ChatMessageRoleUser || msg.Visibility == database.ChatMessageVisibilityModel {
-			continue
-		}
-		if msg.APIKeyID.Valid {
-			return msg.APIKeyID.String
-		}
-		return ""
-	}
-	return ""
-}
-
 func (p *Server) modelRouteForConfig(
 	ctx context.Context,
 	modelConfig database.ChatModelConfig,
 ) (string, modelRoute, error) {
 	if !modelConfig.AIProviderID.Valid {
 		if p.shouldRouteModelsThroughAIBridge() {
-			return "", modelRoute{}, xerrors.New("AI Gateway routing requires model config AI provider metadata")
+			return "", modelRoute{}, xerrors.Errorf(
+				"AI Gateway routing requires AI provider metadata for model config %s (%s)",
+				modelConfig.ID,
+				modelConfig.Model,
+			)
 		}
 		return modelConfig.Provider, modelRoute{}, nil
 	}
@@ -226,10 +237,7 @@ func (p *Server) modelRouteForConfig(
 	if !provider.Enabled {
 		return "", modelRoute{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
 	}
-	return string(provider.Type), modelRoute{
-		AIProviderID:   provider.ID,
-		AIProviderType: provider.Type,
-	}, nil
+	return string(provider.Type), modelRouteFromAIProvider(provider), nil
 }
 
 func (p *Server) resolveModelConfigProviderHintKeysAndRoute(
@@ -252,7 +260,7 @@ func (p *Server) resolveModelConfigProviderHintKeysAndRoute(
 		}
 		return providerHint, keys, route, nil
 	}
-	provider := database.AIProvider{ID: route.AIProviderID, Type: route.AIProviderType, Enabled: true}
+	provider := database.AIProvider{ID: route.aiProviderID, Type: route.aiProviderType, Enabled: true, BaseUrl: route.baseURL}
 	providerKeys, err := p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
 	if err != nil {
 		return "", chatprovider.ProviderAPIKeys{}, modelRoute{}, xerrors.Errorf("resolve provider API keys: %w", err)

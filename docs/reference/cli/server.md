@@ -1732,7 +1732,7 @@ Force chat debug logging on for every chat, bypassing the runtime admin and user
 | YAML        | <code>chat.aiGatewayRoutingEnabled</code>           |
 | Default     | <code>true</code>                                   |
 
-Route chat model requests through AI Gateway. When disabled, chatd calls providers directly.
+Route chat model requests through AI Gateway. When disabled, chat calls AI providers directly. Pending chats that lack API key metadata may need retrying or temporary direct routing.
 
 ### --ai-gateway-enabled
 

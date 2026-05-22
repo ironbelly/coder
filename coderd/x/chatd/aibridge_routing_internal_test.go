@@ -16,7 +16,9 @@ import (
 
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 )
@@ -74,16 +76,159 @@ func TestAIBridgeProviderFormatMapping(t *testing.T) {
 	}
 }
 
+func TestAIBridgeModelProviderInputPreservesTopLevelKeys(t *testing.T) {
+	t.Parallel()
+
+	provider, keys := aibridgeModelProviderInput(database.AiProviderTypeOpenai, chatprovider.ProviderAPIKeys{
+		OpenAI: "top-level-key",
+	})
+	require.Equal(t, "openai", provider)
+	require.Equal(t, "top-level-key", keys.OpenAI)
+	require.Empty(t, keys.ByProvider["openai"])
+	require.Equal(t, "http://coder-aibridge/openai/v1", keys.BaseURL("openai"))
+}
+
+func TestResolveModelConfigProviderHintKeysAndRoutePreservesBaseURL(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	ownerID := uuid.New()
+	providerID := uuid.New()
+	baseURL := "https://openai.example.com/v1"
+
+	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(database.AIProvider{
+		ID:      providerID,
+		Type:    database.AiProviderTypeOpenai,
+		Enabled: true,
+		BaseUrl: baseURL,
+	}, nil)
+	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
+		ProviderID: providerID,
+		APIKey:     "provider-key",
+	}}, nil)
+
+	server := &Server{db: db}
+	providerHint, keys, route, err := server.resolveModelConfigProviderHintKeysAndRoute(ctx, ownerID, database.ChatModelConfig{
+		Provider:     "openai",
+		AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
+	}, chatprovider.ProviderAPIKeys{})
+	require.NoError(t, err)
+	require.Equal(t, "openai", providerHint)
+	require.Equal(t, providerID, route.aiProviderID)
+	require.Equal(t, baseURL, route.baseURL)
+	require.Equal(t, "provider-key", keys.APIKey("openai"))
+	require.Equal(t, baseURL, keys.BaseURL("openai"))
+}
+
+func TestGetLatestChatUserMessageAPIKeyIDUsesSystemSummaryBoundary(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := t.Context()
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
+	chat := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID})
+
+	oldKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+	latestKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+	modelOnlyKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+	oldKeyID := oldKey.ID
+	latestKeyID := latestKey.ID
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+		Visibility:    database.ChatMessageVisibilityBoth,
+		APIKeyID:      sql.NullString{String: oldKeyID, Valid: true},
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleSystem,
+		Visibility:    database.ChatMessageVisibilityModel,
+		Compressed:    true,
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+		Visibility:    database.ChatMessageVisibilityBoth,
+		APIKeyID:      sql.NullString{String: latestKeyID, Valid: true},
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleAssistant,
+		Visibility:    database.ChatMessageVisibilityModel,
+		Compressed:    true,
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+		Visibility:    database.ChatMessageVisibilityModel,
+		APIKeyID:      sql.NullString{String: modelOnlyKey.ID, Valid: true},
+	})
+
+	got, err := db.GetLatestChatUserMessageAPIKeyID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.True(t, got.Valid)
+	require.Equal(t, latestKeyID, got.String)
+}
+
+func TestGetLatestChatUserMessageAPIKeyIDWithoutSummaryUsesLatestUser(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := t.Context()
+	user := dbgen.User(t, db, database.User{})
+	org := dbgen.Organization(t, db, database.Organization{})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{})
+	chat := dbgen.Chat(t, db, database.Chat{OrganizationID: org.ID, OwnerID: user.ID, LastModelConfigID: model.ID})
+	oldKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+	latestKey, _ := dbgen.APIKey(t, db, database.APIKey{UserID: user.ID})
+
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+		Visibility:    database.ChatMessageVisibilityBoth,
+		APIKeyID:      sql.NullString{String: oldKey.ID, Valid: true},
+	})
+	dbgen.ChatMessage(t, db, database.ChatMessage{
+		ChatID:        chat.ID,
+		CreatedBy:     uuid.NullUUID{UUID: user.ID, Valid: true},
+		ModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+		Role:          database.ChatMessageRoleUser,
+		Visibility:    database.ChatMessageVisibilityBoth,
+		APIKeyID:      sql.NullString{String: latestKey.ID, Valid: true},
+	})
+
+	got, err := db.GetLatestChatUserMessageAPIKeyID(ctx, chat.ID)
+	require.NoError(t, err)
+	require.True(t, got.Valid)
+	require.Equal(t, latestKey.ID, got.String)
+}
+
 func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	t.Parallel()
 
 	providerID := uuid.New()
 	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
-	route := modelRoute{AIProviderID: providerID, AIProviderType: database.AiProviderTypeOpenai, APIKeyID: "api-key-id"}
+	route := modelRoute{aiProviderID: providerID, aiProviderType: database.AiProviderTypeOpenai, apiKeyID: "api-key-id"}
 
 	t.Run("NilFactory", func(t *testing.T) {
 		t.Parallel()
-		server := &Server{aibridgeRoutingEnabled: true}
+		server := &Server{aiGatewayRoutingEnabled: true}
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, route)
 		require.ErrorContains(t, err, "transport factory")
 	})
@@ -92,7 +237,7 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		t.Parallel()
 		factory := &aibridgeTestFactory{err: xerrors.New("boom")}
 		server := &Server{
-			aibridgeRoutingEnabled:   true,
+			aiGatewayRoutingEnabled:  true,
 			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
 		}
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, route)
@@ -110,18 +255,18 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		})}
 		server := &Server{
 			db:                       db,
-			aibridgeRoutingEnabled:   true,
+			aiGatewayRoutingEnabled:  true,
 			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
 		}
 		missingKeyRoute := route
-		missingKeyRoute.APIKeyID = ""
+		missingKeyRoute.apiKeyID = ""
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, missingKeyRoute)
 		require.ErrorContains(t, err, "active turn API key ID")
 	})
 
 	t.Run("StaticModel", func(t *testing.T) {
 		t.Parallel()
-		server := &Server{aibridgeRoutingEnabled: true}
+		server := &Server{aiGatewayRoutingEnabled: true}
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, modelRoute{})
 		require.ErrorContains(t, err, "concrete AI provider")
 	})
@@ -137,7 +282,7 @@ func TestAIBridgeComputerUseModelUsesRoute(t *testing.T) {
 		return nil, xerrors.New("unreachable")
 	})}
 	server := &Server{
-		aibridgeRoutingEnabled:   true,
+		aiGatewayRoutingEnabled:  true,
 		aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
 	}
 	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
@@ -153,9 +298,9 @@ func TestAIBridgeComputerUseModelUsesRoute(t *testing.T) {
 		modelProvider,
 		modelName,
 		modelRoute{
-			AIProviderID:   providerID,
-			AIProviderType: database.AiProviderTypeOpenai,
-			APIKeyID:       apiKeyID,
+			aiProviderID:   providerID,
+			aiProviderType: database.AiProviderTypeOpenai,
+			apiKeyID:       apiKeyID,
 		},
 	)
 	require.NoError(t, err)
@@ -194,15 +339,15 @@ func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 		}, nil
 	})}
 	server := &Server{
-		aibridgeRoutingEnabled:   true,
+		aiGatewayRoutingEnabled:  true,
 		aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
 	}
 	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
 
 	model, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, modelRoute{
-		AIProviderID:   providerID,
-		AIProviderType: database.AiProviderTypeOpenai,
-		APIKeyID:       apiKeyID,
+		aiProviderID:   providerID,
+		aiProviderType: database.AiProviderTypeOpenai,
+		apiKeyID:       apiKeyID,
 	})
 	require.NoError(t, err)
 	_, err = model.Generate(t.Context(), fantasy.Call{Prompt: []fantasy.Message{{

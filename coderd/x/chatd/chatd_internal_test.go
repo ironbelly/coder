@@ -186,7 +186,7 @@ func TestResolveUserProviderAPIKeysAndRouteForProviderType_AIBridge(t *testing.T
 		APIKey:     "test-key",
 	}}, nil)
 
-	server := &Server{db: db, aibridgeRoutingEnabled: true}
+	server := &Server{db: db, aiGatewayRoutingEnabled: true}
 	keys, route, err := server.resolveUserProviderAPIKeysAndRouteForProviderType(
 		ctx,
 		ownerID,
@@ -194,8 +194,8 @@ func TestResolveUserProviderAPIKeysAndRouteForProviderType_AIBridge(t *testing.T
 	)
 	require.NoError(t, err)
 	require.Equal(t, "test-key", keys.APIKey(chattool.ComputerUseProviderOpenAI))
-	require.Equal(t, providerID, route.AIProviderID)
-	require.Equal(t, database.AiProviderTypeOpenai, route.AIProviderType)
+	require.Equal(t, providerID, route.aiProviderID)
+	require.Equal(t, database.AiProviderTypeOpenai, route.aiProviderType)
 }
 
 func TestResolveUserProviderAPIKeysAndRouteForProviderType_AIBridgeRequiresProvider(t *testing.T) {
@@ -207,7 +207,7 @@ func TestResolveUserProviderAPIKeysAndRouteForProviderType_AIBridgeRequiresProvi
 
 	db.EXPECT().GetAIProviders(gomock.Any(), database.GetAIProvidersParams{}).Return(nil, nil)
 
-	server := &Server{db: db, aibridgeRoutingEnabled: true}
+	server := &Server{db: db, aiGatewayRoutingEnabled: true}
 	keys, route, err := server.resolveUserProviderAPIKeysAndRouteForProviderType(
 		ctx,
 		uuid.New(),

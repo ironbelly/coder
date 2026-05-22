@@ -1077,11 +1077,10 @@ func (p *Server) createChildSubagentChatWithOptions(
 			return xerrors.Errorf("update child injected context: %w", err)
 		}
 
-		parentPromptMessages, err := tx.GetChatMessagesForPromptByChatID(ctx, parent.ID)
+		childAPIKeyID, err := activeTurnAPIKeyIDFromStore(ctx, tx, parent.ID)
 		if err != nil {
-			return xerrors.Errorf("get parent messages for child API key ID: %w", err)
+			return xerrors.Errorf("get parent active turn API key ID: %w", err)
 		}
-		childAPIKeyID := activeTurnAPIKeyIDFromMessages(parentPromptMessages)
 
 		userParams := database.InsertChatMessagesParams{ //nolint:exhaustruct // Fields populated by appendChatMessage.
 			ChatID: insertedChat.ID,

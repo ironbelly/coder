@@ -147,6 +147,7 @@ func (p *Server) maybeGenerateChatTitle(
 	fallbackProvider string,
 	fallbackModelName string,
 	fallbackModel fantasy.LanguageModel,
+	fallbackRoute modelRoute,
 	keys chatprovider.ProviderAPIKeys,
 	generatedTitle *generatedChatTitle,
 	logger slog.Logger,
@@ -161,7 +162,7 @@ func (p *Server) maybeGenerateChatTitle(
 	titleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	overrideConfig, overrideModel, overrideKeys, overrideSet, overrideErr := p.resolveTitleGenerationModelOverride(
+	overrideConfig, overrideModel, overrideKeys, overrideRoute, overrideSet, overrideErr := p.resolveTitleGenerationModelOverride(
 		titleCtx,
 		chat,
 		keys,
@@ -187,6 +188,7 @@ func (p *Server) maybeGenerateChatTitle(
 		candidates = []shortTextCandidate{{
 			provider: overrideConfig.Provider,
 			model:    overrideConfig.Model,
+			route:    overrideRoute,
 			lm:       overrideModel,
 		}}
 	} else {
@@ -197,6 +199,7 @@ func (p *Server) maybeGenerateChatTitle(
 		candidates = append(candidates, shortTextCandidate{
 			provider: fallbackProvider,
 			model:    fallbackModelName,
+			route:    fallbackRoute,
 			lm:       fallbackModel,
 		})
 	}
@@ -833,6 +836,7 @@ func (p *Server) generateTurnStatusLabel(
 	fallbackProvider string,
 	fallbackModelName string,
 	fallbackModel fantasy.LanguageModel,
+	fallbackRoute modelRoute,
 	keys chatprovider.ProviderAPIKeys,
 	logger slog.Logger,
 	debugSvc *chatdebug.Service,
@@ -854,6 +858,7 @@ func (p *Server) generateTurnStatusLabel(
 	candidates = append(candidates, shortTextCandidate{
 		provider: fallbackProvider,
 		model:    fallbackModelName,
+		route:    fallbackRoute,
 		lm:       fallbackModel,
 	})
 

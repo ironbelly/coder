@@ -8151,6 +8151,7 @@ WITH latest_compressed_summary AS (
         chat_messages
     WHERE
         chat_id = $1::uuid
+        AND role = 'system'
         AND compressed = TRUE
         AND deleted = false
         AND visibility = 'model'
