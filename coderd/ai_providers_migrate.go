@@ -15,7 +15,6 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
 	aibridgeutils "github.com/coder/coder/v2/aibridge/utils"
-	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -45,7 +44,6 @@ func SeedAIProvidersFromEnv(
 	ctx context.Context,
 	db database.Store,
 	cfg codersdk.AIBridgeConfig,
-	auditor audit.Auditor,
 	logger slog.Logger,
 ) error {
 	desired, err := providersFromEnv(ctx, cfg, logger)
@@ -178,25 +176,19 @@ func SeedAIProvidersFromEnv(
 	}
 
 	for _, row := range insertedProviders {
-		audit.BackgroundAudit(sysCtx, &audit.BackgroundAuditParams[database.AIProvider]{
-			Audit:  auditor,
-			Log:    logger,
-			Action: database.AuditActionCreate,
-			New:    row,
-		})
+		logger.Info(sysCtx, "env-seeded ai provider",
+			slog.F("provider_id", row.ID),
+			slog.F("name", row.Name),
+			slog.F("type", row.Type),
+			slog.F("base_url", row.BaseUrl),
+		)
 	}
 	for _, keyRow := range insertedKeys {
-		// Mask the plaintext key before it enters the audit pipeline;
-		// the audit policy on api_key relies on the masked rendering
-		// so plaintext never reaches a backend.
-		auditRow := keyRow
-		auditRow.APIKey = aibridgeutils.MaskSecret(auditRow.APIKey)
-		audit.BackgroundAudit(sysCtx, &audit.BackgroundAuditParams[database.AIProviderKey]{
-			Audit:  auditor,
-			Log:    logger,
-			Action: database.AuditActionCreate,
-			New:    auditRow,
-		})
+		logger.Info(sysCtx, "env-seeded ai provider key",
+			slog.F("key_id", keyRow.ID),
+			slog.F("provider_id", keyRow.ProviderID),
+			slog.F("api_key", aibridgeutils.MaskSecret(keyRow.APIKey)),
+		)
 	}
 	return nil
 }
@@ -335,9 +327,9 @@ func providersFromEnv(ctx context.Context, cfg codersdk.AIBridgeConfig, logger s
 			dp.Type = database.AiProviderTypeOpenai
 		case aibridge.ProviderAnthropic:
 			dp.Type = database.AiProviderTypeAnthropic
+		case aibridge.ProviderCopilot:
+			dp.Type = database.AiProviderTypeCopilot
 		default:
-			// Skip other types (e.g. copilot) until they are added
-			// to the database enum.
 			logger.Warn(ctx, "skipping indexed AI provider with unsupported type",
 				slog.F("name", name),
 				slog.F("type", p.Type),
@@ -375,11 +367,27 @@ func providersFromEnv(ctx context.Context, cfg codersdk.AIBridgeConfig, logger s
 				dp.BaseURL = p.BedrockBaseURL
 			}
 		}
-		// Non-Bedrock providers carry their bearer keys in
+		// Non-Bedrock, non-Copilot providers carry their bearer keys in
 		// ai_provider_keys. Bedrock providers authenticate via the
-		// settings blob and have no keys; cli/server.go rejects
-		// configs that set both before we get here.
-		if !isBedrock {
+		// settings blob; Copilot providers use request-time GitHub
+		// OAuth tokens. cli/server.go rejects configs that set Bedrock
+		// alongside bearer keys before we get here.
+		switch {
+		case isBedrock:
+			if len(p.Keys) > 0 {
+				logger.Warn(ctx, "ignoring bearer keys configured on Bedrock AI provider; Bedrock authenticates via access keys or credential chain",
+					slog.F("name", name),
+					slog.F("ignored_key_count", len(p.Keys)),
+				)
+			}
+		case dp.Type == database.AiProviderTypeCopilot:
+			if len(p.Keys) > 0 {
+				logger.Warn(ctx, "ignoring bearer keys configured on Copilot AI provider; Copilot authenticates via request-time GitHub OAuth tokens",
+					slog.F("name", name),
+					slog.F("ignored_key_count", len(p.Keys)),
+				)
+			}
+		default:
 			dp.Keys = append(dp.Keys, p.Keys...)
 		}
 

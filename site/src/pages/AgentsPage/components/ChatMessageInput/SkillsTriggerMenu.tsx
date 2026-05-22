@@ -219,7 +219,7 @@ export const SkillsTriggerMenu = ({
 			<PopoverContent
 				align="start"
 				side="bottom"
-				className="w-80 p-1"
+				className="w-80 overflow-hidden p-1 mobile-full-width-dropdown mobile-full-width-dropdown-above-composer"
 				onMouseDown={(event) => event.preventDefault()}
 				onOpenAutoFocus={(event) => event.preventDefault()}
 				onCloseAutoFocus={(event) => event.preventDefault()}
@@ -230,7 +230,7 @@ export const SkillsTriggerMenu = ({
 					onValueChange={handleHighlightedValueChange}
 					value={selectedValue}
 				>
-					<CommandList className="max-h-72 border-t-0">
+					<CommandList className="max-h-72 border-t-0 mobile-full-width-dropdown-scroll-area">
 						{showPersonalLoading && (
 							<CommandItem value="personal-loading" disabled>
 								Loading personal skills...
