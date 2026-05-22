@@ -28,7 +28,7 @@ CODER_SCIM_AUTH_HEADER=my-secret-token ./scripts/develop.sh
 
 ## Usage
 
-```
+```text
 ./scripts/scimverify/run.sh [--base-url URL] [--token TOKEN]
 
 Options:
@@ -45,7 +45,7 @@ Environment variables (alternatives to flags):
 
 The tool outputs [TAP](https://testanything.org/) (Test Anything Protocol) format:
 
-```
+```text
 TAP version 13
 # Subtest: ResourceTypes
     ok 1 - Retrieves resource types          <-- individual test
@@ -78,6 +78,7 @@ ok 4 - Users
 ```
 
 Key patterns:
+
 - `ok N - description` means the test passed
 - `not ok N - description` means the test failed (error details follow in YAML block)
 - `ok N - description # SKIP reason` means the test was skipped
@@ -123,14 +124,14 @@ The `output/` directory is gitignored.
 
 The test suite is configured via `config.yaml`. Currently it tests:
 
-| Category | Tests | What it checks |
-|----------|-------|----------------|
-| **ResourceTypes** | 1 | `GET /ResourceTypes` returns 200 with valid resource type definitions |
-| **Schemas** | 1 | `GET /Schemas` returns 200 with valid schema definitions |
-| **Basic** | 3 | URL format, reachability, and authentication enforcement |
-| **Users: Read** | 4 | List users, get single user, non-existent user returns 404, attribute filtering |
-| **Users: Create** | 2 | POST two test users with valid SCIM payloads, verify 201 response |
-| **Users: Filter** | 1 | Filter by userName (expected to fail; `SupportFiltering: false`) |
+| Category          | Tests | What it checks                                                                  |
+|-------------------|-------|---------------------------------------------------------------------------------|
+| **ResourceTypes** | 1     | `GET /ResourceTypes` returns 200 with valid resource type definitions           |
+| **Schemas**       | 1     | `GET /Schemas` returns 200 with valid schema definitions                        |
+| **Basic**         | 3     | URL format, reachability, and authentication enforcement                        |
+| **Users: Read**   | 4     | List users, get single user, non-existent user returns 404, attribute filtering |
+| **Users: Create** | 2     | POST two test users with valid SCIM payloads, verify 201 response               |
+| **Users: Filter** | 1     | Filter by userName (expected to fail; `SupportFiltering: false`)                |
 
 ### PUT, PATCH, and DELETE
 
@@ -179,7 +180,7 @@ SCIM User payload. Important Coder-specific notes:
 
 On a correctly functioning Coder instance with the SCIM 2.0 refactor:
 
-```
+```text
 # tests 16
 # pass 15
 # fail 1       <-- filter test (expected, filtering is not supported)
