@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { type ComponentProps, useEffect, useState } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatMessageInput } from "./ChatMessageInput";
@@ -40,6 +41,28 @@ const mockWorkspaceSkills: TypesGen.WorkspaceSkillMetadata[] = [
 		description: "Use repository documentation conventions.",
 	},
 ];
+
+const AsyncPersonalSkillsHarness = (
+	args: ComponentProps<typeof ChatMessageInput>,
+) => {
+	const [personalSkills, setPersonalSkills] = useState<
+		TypesGen.UserSkillMetadata[]
+	>([]);
+
+	useEffect(() => {
+		const timeout = setTimeout(() => setPersonalSkills(mockSkills), 500);
+		return () => clearTimeout(timeout);
+	}, []);
+
+	return (
+		<ChatMessageInput
+			{...args}
+			workspaceId="workspace-1"
+			personalSkillsOverride={personalSkills}
+			workspaceSkillsOverride={[mockWorkspaceSkills[0]!]}
+		/>
+	);
+};
 
 const meta: Meta<typeof ChatMessageInput> = {
 	title: "components/ChatMessageInput/ChatMessageInput",
@@ -196,6 +219,24 @@ export const OpensWithPersonalAndWorkspaceSkills: Story = {
 		expect(await findVisibleText("Workspace skills")).toBeDefined();
 		expect(await findVisibleText("/reviewer")).toBeDefined();
 		expect(await findVisibleText("/test-runner")).toBeDefined();
+	},
+};
+
+export const KeepsWorkspaceSelectionWhenPersonalSkillsArrive: Story = {
+	render: (args) => <AsyncPersonalSkillsHarness {...args} />,
+	args: {
+		personalSkillsOverride: undefined,
+		workspaceSkillsOverride: undefined,
+		workspaceId: undefined,
+	},
+	play: async ({ canvasElement }) => {
+		const editor = await typeInEditor(canvasElement, "/");
+		expect(await findVisibleText("/test-runner")).toBeDefined();
+		expect(await findVisibleText("/reviewer")).toBeDefined();
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() => {
+			expect(editor.textContent).toBe("/test-runner");
+		});
 	},
 };
 
