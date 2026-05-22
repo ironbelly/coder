@@ -1,5 +1,5 @@
 import { FilterIcon } from "lucide-react";
-import { type FC, useId, useState } from "react";
+import { type FC, type ReactNode, useId, useState } from "react";
 import { Button } from "#/components/Button/Button";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import {
@@ -64,16 +64,30 @@ const ARCHIVE_OPTIONS: readonly Readonly<{
 	label: ARCHIVE_STATUS_LABELS[status],
 }));
 
-const SECTION_HEADING_CLASS =
-	"m-0 text-xs font-semibold leading-5 text-content-secondary";
-const OPTION_ROW_CLASS = "flex min-h-8 items-center gap-2 rounded-sm px-1";
-const OPTION_LABEL_CLASS =
-	"flex min-h-8 flex-1 cursor-pointer items-center text-sm leading-5 text-content-primary";
-
 interface FilterPopoverProps {
 	readonly filters: AgentSidebarFilters;
 	readonly onFiltersChange: (filters: AgentSidebarFilters) => void;
 }
+
+type FilterOptionRowProps = Readonly<{
+	id: string;
+	label: string;
+	children: ReactNode;
+}>;
+
+const FilterOptionRow: FC<FilterOptionRowProps> = ({ id, label, children }) => {
+	return (
+		<div className="flex min-h-8 items-center gap-2 rounded-sm px-1">
+			{children}
+			<label
+				className="flex min-h-8 flex-1 cursor-pointer items-center text-sm leading-5 text-content-primary"
+				htmlFor={id}
+			>
+				{label}
+			</label>
+		</div>
+	);
+};
 
 const haveSameSelections = <T extends string>(
 	left: readonly T[],
@@ -93,6 +107,334 @@ const hasActiveFilters = (filters: AgentSidebarFilters): boolean => {
 			filters.chatStatuses,
 			DEFAULT_AGENT_SIDEBAR_FILTERS.chatStatuses,
 		)
+	);
+};
+
+const FilterTrigger: FC<Readonly<{ filters: AgentSidebarFilters }>> = ({
+	filters,
+}) => {
+	return (
+		<PopoverTrigger asChild>
+			<Button
+				variant="subtle"
+				size="icon"
+				aria-label="Filter agents"
+				className={cn(
+					"h-7 w-7 min-w-0 justify-end rounded-none px-0 text-content-secondary hover:text-content-primary",
+					hasActiveFilters(filters) && "text-content-primary",
+				)}
+			>
+				<FilterIcon />
+			</Button>
+		</PopoverTrigger>
+	);
+};
+
+type GroupBySectionProps = Readonly<{
+	id: string;
+	groupBy: AgentSidebarGroupBy;
+	onGroupByChange: (value: string) => void;
+}>;
+
+const GroupBySection: FC<GroupBySectionProps> = ({
+	id,
+	groupBy,
+	onGroupByChange,
+}) => {
+	return (
+		<div className="border-0 border-b border-solid border-border px-4 py-3">
+			<section className="space-y-2">
+				<h2
+					id={`${id}-group-heading`}
+					className="m-0 text-xs font-semibold leading-5 text-content-secondary"
+				>
+					Group
+				</h2>
+				<RadioGroup
+					aria-labelledby={`${id}-group-heading`}
+					value={groupBy}
+					onValueChange={onGroupByChange}
+					className="gap-1"
+				>
+					{GROUP_OPTIONS.map((option) => {
+						const optionId = `${id}-group-${option.value}`;
+						return (
+							<FilterOptionRow
+								key={option.value}
+								id={optionId}
+								label={option.label}
+							>
+								<RadioGroupItem
+									id={optionId}
+									value={option.value}
+									className="m-0"
+								/>
+							</FilterOptionRow>
+						);
+					})}
+				</RadioGroup>
+			</section>
+		</div>
+	);
+};
+
+type PRStatusFilterGroupProps = Readonly<{
+	id: string;
+	statuses: readonly AgentPRStatusFilter[];
+	selectedStatuses: readonly AgentPRStatusFilter[];
+	onStatusChange: (status: AgentPRStatusFilter, checked: boolean) => void;
+}>;
+
+const PRStatusFilterGroup: FC<PRStatusFilterGroupProps> = ({
+	id,
+	statuses,
+	selectedStatuses,
+	onStatusChange,
+}) => {
+	if (statuses.length === 0) {
+		return null;
+	}
+	return (
+		<div className="space-y-1.5">
+			<h3 className="m-0 text-xs font-semibold leading-5 text-content-secondary">
+				PR status
+			</h3>
+			<div className="space-y-0.5">
+				{statuses.map((status) => {
+					const checkboxId = `${id}-pr-${status}`;
+					return (
+						<FilterOptionRow
+							key={status}
+							id={checkboxId}
+							label={PR_STATUS_LABELS[status]}
+						>
+							<Checkbox
+								id={checkboxId}
+								checked={selectedStatuses.includes(status)}
+								onCheckedChange={(nextChecked) =>
+									onStatusChange(status, nextChecked === true)
+								}
+								className="m-0"
+							/>
+						</FilterOptionRow>
+					);
+				})}
+			</div>
+		</div>
+	);
+};
+
+type ChatStatusOption = Readonly<{
+	value: AgentChatStatusFilter;
+	label: string;
+}>;
+
+type ChatStatusFilterGroupProps = Readonly<{
+	id: string;
+	options: readonly ChatStatusOption[];
+	selectedStatuses: readonly AgentChatStatusFilter[];
+	onStatusChange: (status: AgentChatStatusFilter, checked: boolean) => void;
+}>;
+
+const ChatStatusFilterGroup: FC<ChatStatusFilterGroupProps> = ({
+	id,
+	options,
+	selectedStatuses,
+	onStatusChange,
+}) => {
+	if (options.length === 0) {
+		return null;
+	}
+	return (
+		<div className="space-y-1.5">
+			<h3 className="m-0 text-xs font-semibold leading-5 text-content-secondary">
+				Chat status
+			</h3>
+			<div className="space-y-0.5">
+				{options.map((option) => {
+					const optionId = `${id}-chat-status-${option.value}`;
+					return (
+						<FilterOptionRow
+							key={option.value}
+							id={optionId}
+							label={option.label}
+						>
+							<Checkbox
+								id={optionId}
+								checked={selectedStatuses.includes(option.value)}
+								onCheckedChange={(nextChecked) =>
+									onStatusChange(option.value, nextChecked === true)
+								}
+								className="m-0"
+							/>
+						</FilterOptionRow>
+					);
+				})}
+			</div>
+		</div>
+	);
+};
+
+type ArchiveStatusOption = Readonly<{
+	value: AgentArchiveStatusFilter;
+	label: string;
+}>;
+
+type ArchiveStatusFilterGroupProps = Readonly<{
+	id: string;
+	options: readonly ArchiveStatusOption[];
+	archiveStatus: AgentArchiveStatusFilter;
+	onArchiveStatusChange: (value: string) => void;
+}>;
+
+const ArchiveStatusFilterGroup: FC<ArchiveStatusFilterGroupProps> = ({
+	id,
+	options,
+	archiveStatus,
+	onArchiveStatusChange,
+}) => {
+	if (options.length === 0) {
+		return null;
+	}
+	return (
+		<div className="space-y-1.5">
+			<h3
+				id={`${id}-archive-heading`}
+				className="m-0 text-xs font-semibold leading-5 text-content-secondary"
+			>
+				Archive status
+			</h3>
+			<RadioGroup
+				aria-labelledby={`${id}-archive-heading`}
+				value={archiveStatus}
+				onValueChange={onArchiveStatusChange}
+				className="gap-0.5"
+			>
+				{options.map((option) => {
+					const optionId = `${id}-archive-${option.value}`;
+					return (
+						<FilterOptionRow
+							key={option.value}
+							id={optionId}
+							label={option.label}
+						>
+							<RadioGroupItem
+								id={optionId}
+								value={option.value}
+								className="m-0"
+							/>
+						</FilterOptionRow>
+					);
+				})}
+			</RadioGroup>
+		</div>
+	);
+};
+
+type FilterOptionsSectionProps = Readonly<{
+	id: string;
+	optionSearch: string;
+	onOptionSearchChange: (value: string) => void;
+	stagedFilters: AgentSidebarFilters;
+	visiblePRStatuses: readonly AgentPRStatusFilter[];
+	visibleChatStatusOptions: readonly ChatStatusOption[];
+	visibleArchiveOptions: readonly ArchiveStatusOption[];
+	showFilterOptions: boolean;
+	onPRStatusChange: (status: AgentPRStatusFilter, checked: boolean) => void;
+	onChatStatusChange: (status: AgentChatStatusFilter, checked: boolean) => void;
+	onArchiveStatusChange: (value: string) => void;
+}>;
+
+const FilterOptionsSection: FC<FilterOptionsSectionProps> = ({
+	id,
+	optionSearch,
+	onOptionSearchChange,
+	stagedFilters,
+	visiblePRStatuses,
+	visibleChatStatusOptions,
+	visibleArchiveOptions,
+	showFilterOptions,
+	onPRStatusChange,
+	onChatStatusChange,
+	onArchiveStatusChange,
+}) => {
+	return (
+		<div className="px-4 py-3">
+			<section>
+				<h2 className="m-0 text-xs font-semibold leading-5 text-content-secondary">
+					Filter by
+				</h2>
+				<SearchField
+					value={optionSearch}
+					onChange={onOptionSearchChange}
+					placeholder="Search filters..."
+					aria-label="Search filters"
+					className="mt-2 h-9 [&_input]:h-9 [&_input]:text-xs [&_svg]:size-4"
+				/>
+				<ScrollArea
+					className="mt-3 h-[240px] [&_[data-radix-scroll-area-viewport]>div]:!block"
+					scrollBarClassName="w-1.5"
+					viewportClassName="pr-3"
+				>
+					<div className="space-y-4">
+						<PRStatusFilterGroup
+							id={id}
+							statuses={visiblePRStatuses}
+							selectedStatuses={stagedFilters.prStatuses}
+							onStatusChange={onPRStatusChange}
+						/>
+						<ChatStatusFilterGroup
+							id={id}
+							options={visibleChatStatusOptions}
+							selectedStatuses={stagedFilters.chatStatuses}
+							onStatusChange={onChatStatusChange}
+						/>
+						<ArchiveStatusFilterGroup
+							id={id}
+							options={visibleArchiveOptions}
+							archiveStatus={stagedFilters.archiveStatus}
+							onArchiveStatusChange={onArchiveStatusChange}
+						/>
+						{!showFilterOptions && (
+							<p className="m-0 py-5 text-sm text-content-secondary">
+								No filters found
+							</p>
+						)}
+					</div>
+				</ScrollArea>
+			</section>
+		</div>
+	);
+};
+
+type FilterPopoverFooterProps = Readonly<{
+	onClearFilters: () => void;
+	onApplyFilters: () => void;
+}>;
+
+const FilterPopoverFooter: FC<FilterPopoverFooterProps> = ({
+	onClearFilters,
+	onApplyFilters,
+}) => {
+	return (
+		<div className="flex items-center justify-between gap-2 border-0 border-t border-solid border-border px-4 py-3">
+			<Button
+				variant="subtle"
+				size="sm"
+				onClick={onClearFilters}
+				className="h-8 min-w-0 px-0 text-xs"
+			>
+				Clear all
+			</Button>
+			<Button
+				variant="default"
+				size="sm"
+				onClick={onApplyFilters}
+				className="h-8 min-w-[64px] px-3 text-xs"
+			>
+				Apply
+			</Button>
+		</div>
 	);
 };
 
@@ -196,201 +538,35 @@ export const FilterPopover: FC<FilterPopoverProps> = ({
 
 	return (
 		<Popover open={open} onOpenChange={handleOpenChange}>
-			<PopoverTrigger asChild>
-				<Button
-					variant="subtle"
-					size="icon"
-					aria-label="Filter agents"
-					className={cn(
-						"h-7 w-7 min-w-0 justify-end rounded-none px-0 text-content-secondary hover:text-content-primary",
-						hasActiveFilters(filters) && "text-content-primary",
-					)}
-				>
-					<FilterIcon />
-				</Button>
-			</PopoverTrigger>
+			<FilterTrigger filters={filters} />
 			<PopoverContent
 				align="end"
 				aria-label="Filter agents"
 				role="dialog"
 				className="mobile-full-width-dropdown mobile-full-width-dropdown-top-below-header w-64 overflow-hidden p-0 text-sm"
 			>
-				<div className="border-0 border-b border-solid border-border px-4 py-3">
-					<section className="space-y-2">
-						<h2 id={`${id}-group-heading`} className={SECTION_HEADING_CLASS}>
-							Group
-						</h2>
-						<RadioGroup
-							aria-labelledby={`${id}-group-heading`}
-							value={stagedFilters.groupBy}
-							onValueChange={setGroupBy}
-							className="gap-1"
-						>
-							{GROUP_OPTIONS.map((option) => {
-								const optionId = `${id}-group-${option.value}`;
-								return (
-									<div key={option.value} className={OPTION_ROW_CLASS}>
-										<RadioGroupItem
-											id={optionId}
-											value={option.value}
-											className="m-0"
-										/>
-										<label className={OPTION_LABEL_CLASS} htmlFor={optionId}>
-											{option.label}
-										</label>
-									</div>
-								);
-							})}
-						</RadioGroup>
-					</section>
-				</div>
-
-				<div className="px-4 py-3">
-					<section>
-						<h2 className={SECTION_HEADING_CLASS}>Filter by</h2>
-						<SearchField
-							value={optionSearch}
-							onChange={setOptionSearch}
-							placeholder="Search filters..."
-							aria-label="Search filters"
-							className="mt-2 h-9 [&_input]:h-9 [&_input]:text-xs [&_svg]:size-4"
-						/>
-
-						<ScrollArea
-							className="mt-3 h-[240px] [&_[data-radix-scroll-area-viewport]>div]:!block"
-							scrollBarClassName="w-1.5"
-							viewportClassName="pr-3"
-						>
-							<div className="space-y-4">
-								{visiblePRStatuses.length > 0 && (
-									<div className="space-y-1.5">
-										<h3 className={SECTION_HEADING_CLASS}>PR status</h3>
-										<div className="space-y-0.5">
-											{visiblePRStatuses.map((status) => {
-												const checked =
-													stagedFilters.prStatuses.includes(status);
-												const checkboxId = `${id}-pr-${status}`;
-												return (
-													<div key={status} className={OPTION_ROW_CLASS}>
-														<Checkbox
-															id={checkboxId}
-															checked={checked}
-															onCheckedChange={(nextChecked) =>
-																setPRStatus(status, nextChecked === true)
-															}
-															className="m-0"
-														/>
-														<label
-															htmlFor={checkboxId}
-															className={OPTION_LABEL_CLASS}
-														>
-															{PR_STATUS_LABELS[status]}
-														</label>
-													</div>
-												);
-											})}
-										</div>
-									</div>
-								)}
-
-								{visibleChatStatusOptions.length > 0 && (
-									<div className="space-y-1.5">
-										<h3 className={SECTION_HEADING_CLASS}>Chat status</h3>
-										<div className="space-y-0.5">
-											{visibleChatStatusOptions.map((option) => {
-												const optionId = `${id}-chat-status-${option.value}`;
-												return (
-													<div key={option.value} className={OPTION_ROW_CLASS}>
-														<Checkbox
-															id={optionId}
-															checked={stagedFilters.chatStatuses.includes(
-																option.value,
-															)}
-															onCheckedChange={(nextChecked) =>
-																setChatStatus(
-																	option.value,
-																	nextChecked === true,
-																)
-															}
-															className="m-0"
-														/>
-														<label
-															htmlFor={optionId}
-															className={OPTION_LABEL_CLASS}
-														>
-															{option.label}
-														</label>
-													</div>
-												);
-											})}
-										</div>
-									</div>
-								)}
-
-								{visibleArchiveOptions.length > 0 && (
-									<div className="space-y-1.5">
-										<h3
-											id={`${id}-archive-heading`}
-											className={SECTION_HEADING_CLASS}
-										>
-											Archive status
-										</h3>
-										<RadioGroup
-											aria-labelledby={`${id}-archive-heading`}
-											value={stagedFilters.archiveStatus}
-											onValueChange={setArchiveStatus}
-											className="gap-0.5"
-										>
-											{visibleArchiveOptions.map((option) => {
-												const optionId = `${id}-archive-${option.value}`;
-												return (
-													<div key={option.value} className={OPTION_ROW_CLASS}>
-														<RadioGroupItem
-															id={optionId}
-															value={option.value}
-															className="m-0"
-														/>
-														<label
-															htmlFor={optionId}
-															className={OPTION_LABEL_CLASS}
-														>
-															{option.label}
-														</label>
-													</div>
-												);
-											})}
-										</RadioGroup>
-									</div>
-								)}
-
-								{!showFilterOptions && (
-									<p className="m-0 py-5 text-sm text-content-secondary">
-										No filters found
-									</p>
-								)}
-							</div>
-						</ScrollArea>
-					</section>
-				</div>
-
-				<div className="flex items-center justify-between gap-2 border-0 border-t border-solid border-border px-4 py-3">
-					<Button
-						variant="subtle"
-						size="sm"
-						onClick={clearFilters}
-						className="h-8 min-w-0 px-0 text-xs"
-					>
-						Clear all
-					</Button>
-					<Button
-						variant="default"
-						size="sm"
-						onClick={applyFilters}
-						className="h-8 min-w-[64px] px-3 text-xs"
-					>
-						Apply
-					</Button>
-				</div>
+				<GroupBySection
+					id={id}
+					groupBy={stagedFilters.groupBy}
+					onGroupByChange={setGroupBy}
+				/>
+				<FilterOptionsSection
+					id={id}
+					optionSearch={optionSearch}
+					onOptionSearchChange={setOptionSearch}
+					stagedFilters={stagedFilters}
+					visiblePRStatuses={visiblePRStatuses}
+					visibleChatStatusOptions={visibleChatStatusOptions}
+					visibleArchiveOptions={visibleArchiveOptions}
+					showFilterOptions={showFilterOptions}
+					onPRStatusChange={setPRStatus}
+					onChatStatusChange={setChatStatus}
+					onArchiveStatusChange={setArchiveStatus}
+				/>
+				<FilterPopoverFooter
+					onClearFilters={clearFilters}
+					onApplyFilters={applyFilters}
+				/>
 			</PopoverContent>
 		</Popover>
 	);
