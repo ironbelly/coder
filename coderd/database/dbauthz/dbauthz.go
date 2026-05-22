@@ -3371,6 +3371,18 @@ func (q *querier) GetEnabledMCPServerConfigs(ctx context.Context) ([]database.MC
 	return q.db.GetEnabledMCPServerConfigs(ctx)
 }
 
+func (q *querier) GetExternalAgentTokensByWorkspaceIDs(ctx context.Context, workspaceIDs []uuid.UUID) ([]database.GetExternalAgentTokensByWorkspaceIDsRow, error) {
+	// Caller must be an operator-level user (template-admin or higher).
+	// The HTTP handler gates this endpoint behind the
+	// FeatureWorkspaceExternalAgent license check and API key middleware;
+	// we use ResourceSystem here because the query spans multiple workspaces
+	// and there is no per-workspace RBAC object to check.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetExternalAgentTokensByWorkspaceIDs(ctx, workspaceIDs)
+}
+
 func (q *querier) GetExternalAuthLink(ctx context.Context, arg database.GetExternalAuthLinkParams) (database.ExternalAuthLink, error) {
 	return fetchWithAction(q.log, q.auth, policy.ActionReadPersonal, q.db.GetExternalAuthLink)(ctx, arg)
 }
