@@ -14693,7 +14693,7 @@ func TestAIGatewayCoderdKeysTableConstraints(t *testing.T) {
 	preExsiting := database.InsertAIGatewayCoderdKeyParams{
 		ID:           uuid.New(),
 		Name:         "name",
-		SecretPrefix: "cgw_test__1",
+		SecretPrefix: "key_test__1",
 		HashedSecret: []byte("first-secret"),
 	}
 	_, err := db.InsertAIGatewayCoderdKey(ctx, preExsiting)
@@ -14707,7 +14707,7 @@ func TestAIGatewayCoderdKeysTableConstraints(t *testing.T) {
 	}{
 		{
 			name:            "duplicate name",
-			params:          aiGatewayCoderdKeyParams(preExsiting.Name, "cgw_test002"),
+			params:          aiGatewayCoderdKeyParams(preExsiting.Name, "key_test002"),
 			expectUniqueErr: database.UniqueAiGatewayCoderdKeysNameIndex,
 		},
 		{
@@ -14717,32 +14717,32 @@ func TestAIGatewayCoderdKeysTableConstraints(t *testing.T) {
 		},
 		{
 			name:            "duplicate hashed secret",
-			params:          database.InsertAIGatewayCoderdKeyParams{ID: uuid.New(), Name: "other-name", SecretPrefix: "cgw_1234567", HashedSecret: preExsiting.HashedSecret},
+			params:          database.InsertAIGatewayCoderdKeyParams{ID: uuid.New(), Name: "other-name", SecretPrefix: "key_1234567", HashedSecret: preExsiting.HashedSecret},
 			expectUniqueErr: database.UniqueAiGatewayCoderdKeysHashedSecretIndex,
 		},
 		{
 			name:           "empty name",
-			params:         aiGatewayCoderdKeyParams("", "cgw_1234567"),
+			params:         aiGatewayCoderdKeyParams("", "key_1234567"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysNameCheck,
 		},
 		{
 			name:           "name with trailing dash",
-			params:         aiGatewayCoderdKeyParams("other-name-", "cgw_1234567"),
+			params:         aiGatewayCoderdKeyParams("other-name-", "key_1234567"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysNameCheck,
 		},
 		{
 			name:           "name with consecutive dashes",
-			params:         aiGatewayCoderdKeyParams("other--name", "cgw_1234567"),
+			params:         aiGatewayCoderdKeyParams("other--name", "key_1234567"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysNameCheck,
 		},
 		{
 			name:           "name with underscore",
-			params:         aiGatewayCoderdKeyParams("other_name", "cgw_1234567"),
+			params:         aiGatewayCoderdKeyParams("other_name", "key_1234567"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysNameCheck,
 		},
 		{
 			name:           "name with space",
-			params:         aiGatewayCoderdKeyParams("other name", "cgw_1234567"),
+			params:         aiGatewayCoderdKeyParams("other name", "key_1234567"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysNameCheck,
 		},
 		{
@@ -14752,12 +14752,12 @@ func TestAIGatewayCoderdKeysTableConstraints(t *testing.T) {
 		},
 		{
 			name:           "invalid secret prefix length",
-			params:         aiGatewayCoderdKeyParams("other-name", "cgw_short"),
+			params:         aiGatewayCoderdKeyParams("other-name", "key_short"),
 			expectCheckErr: database.CheckAiGatewayCoderdKeysSecretPrefixCheck,
 		},
 		{
 			name:           "empty hashed secret",
-			params:         database.InsertAIGatewayCoderdKeyParams{ID: uuid.New(), Name: "other-name", SecretPrefix: "cgw_1234567"},
+			params:         database.InsertAIGatewayCoderdKeyParams{ID: uuid.New(), Name: "other-name", SecretPrefix: "key_1234567"},
 			expectCheckErr: database.CheckAiGatewayCoderdKeysHashedSecretCheck,
 		},
 	}
@@ -14781,8 +14781,8 @@ func TestAIGatewayCoderdKeysQueries(t *testing.T) {
 	db, _ := dbtestutil.NewDB(t)
 	ctx := testutil.Context(t, testutil.WaitLong)
 
-	first := aiGatewayCoderdKeyParams("first-key", "cgw_first__")
-	second := aiGatewayCoderdKeyParams("second-key", "cgw_second_")
+	first := aiGatewayCoderdKeyParams("first-key", "key_first__")
+	second := aiGatewayCoderdKeyParams("second-key", "key_second_")
 	second.HashedSecret = []byte("second-secret")
 
 	firstRow, err := db.InsertAIGatewayCoderdKey(ctx, first)
