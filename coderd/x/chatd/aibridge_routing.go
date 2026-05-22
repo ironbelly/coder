@@ -2,6 +2,7 @@ package chatd
 
 import (
 	"context"
+	"maps"
 	"net/http"
 
 	"charm.land/fantasy"
@@ -26,10 +27,10 @@ type modelRoute struct {
 }
 
 func (p *Server) shouldRouteModelsThroughAIBridge() bool {
-	return p != nil && p.aibridgeRoutingEnabled
+	return p.aibridgeRoutingEnabled
 }
 
-func (r modelRoute) valid() bool {
+func (r modelRoute) hasProviderID() bool {
 	return r.AIProviderID != uuid.Nil
 }
 
@@ -48,7 +49,7 @@ func (p *Server) newModelFromConfig(
 
 	var httpClient *http.Client
 	if p.shouldRouteModelsThroughAIBridge() {
-		if !route.valid() {
+		if !route.hasProviderID() {
 			return nil, debugEnabled, xerrors.New("AI Gateway routing requires a concrete AI provider")
 		}
 		apiKeyID := route.APIKeyID
@@ -173,12 +174,8 @@ func cloneProviderAPIKeys(keys chatprovider.ProviderAPIKeys) chatprovider.Provid
 		ByProvider:        make(map[string]string, len(keys.ByProvider)+1),
 		BaseURLByProvider: make(map[string]string, len(keys.BaseURLByProvider)+1),
 	}
-	for provider, key := range keys.ByProvider {
-		cloned.ByProvider[provider] = key
-	}
-	for provider, baseURL := range keys.BaseURLByProvider {
-		cloned.BaseURLByProvider[provider] = baseURL
-	}
+	maps.Copy(cloned.ByProvider, keys.ByProvider)
+	maps.Copy(cloned.BaseURLByProvider, keys.BaseURLByProvider)
 	return cloned
 }
 
@@ -237,7 +234,7 @@ func (p *Server) resolveModelConfigProviderHintKeysAndRoute(
 	if err != nil {
 		return "", chatprovider.ProviderAPIKeys{}, modelRoute{}, err
 	}
-	if !route.valid() {
+	if !route.hasProviderID() {
 		if !fallbackKeys.Empty() && userCanUseProviderKeys(fallbackKeys, providerHint) {
 			return providerHint, fallbackKeys, route, nil
 		}

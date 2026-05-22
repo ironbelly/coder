@@ -111,11 +111,5 @@ func (p *Server) resolveTitleGenerationModelOverride(
 			err,
 		)
 	}
-	if model == nil {
-		return database.ChatModelConfig{}, nil, chatprovider.ProviderAPIKeys{}, true, xerrors.Errorf(
-			"create title generation model override returned nil",
-		)
-	}
-
 	return modelConfig, model, overrideProviderKeys, true, nil
 }
