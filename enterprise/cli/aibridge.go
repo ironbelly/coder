@@ -48,6 +48,7 @@ func (r *RootCmd) aibridgeInterceptionsList() *serpent.Command {
 		startedBeforeRaw string
 		startedAfterRaw  string
 		provider         string
+		providerIDRaw    string
 		model            string
 		client           string
 		afterIDRaw       string
@@ -78,9 +79,15 @@ func (r *RootCmd) aibridgeInterceptionsList() *serpent.Command {
 			},
 			{
 				Flag:        "provider",
-				Description: `Only return interceptions from this provider.`,
+				Description: `Resolve the given AI provider name to its UUID via the API, then filter interceptions by that provider. Fails if no provider with this name exists. Prefer --provider-id for new scripts.`,
 				Default:     "",
 				Value:       serpent.StringOf(&provider),
+			},
+			{
+				Flag:        "provider-id",
+				Description: `Only return interceptions from the AI provider with this UUID.`,
+				Default:     "",
+				Value:       serpent.StringOf(&providerIDRaw),
 			},
 			{
 				Flag:        "model",
@@ -137,6 +144,24 @@ func (r *RootCmd) aibridgeInterceptionsList() *serpent.Command {
 				}
 			}
 
+			if provider != "" && providerIDRaw != "" {
+				return xerrors.New("--provider and --provider-id are mutually exclusive")
+			}
+			providerID := uuid.Nil
+			switch {
+			case providerIDRaw != "":
+				providerID, err = uuid.Parse(providerIDRaw)
+				if err != nil {
+					return xerrors.Errorf("parse provider-id filter value %q: %w", providerIDRaw, err)
+				}
+			case provider != "":
+				p, err := serpetClient.AIProvider(inv.Context(), provider)
+				if err != nil {
+					return xerrors.Errorf("resolve --provider %q to ai_providers row: %w", provider, err)
+				}
+				providerID = p.ID
+			}
+
 			if limit < 1 || limit > maxInterceptionsLimit {
 				return xerrors.Errorf("limit value must be between 1 and %d", maxInterceptionsLimit)
 			}
@@ -151,7 +176,7 @@ func (r *RootCmd) aibridgeInterceptionsList() *serpent.Command {
 				Initiator:     initiator,
 				StartedBefore: startedBefore,
 				StartedAfter:  startedAfter,
-				Provider:      provider,
+				ProviderID:    providerID,
 				Model:         model,
 			})
 			if err != nil {

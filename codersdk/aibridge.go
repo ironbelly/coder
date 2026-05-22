@@ -175,7 +175,7 @@ type AIBridgeListSessionsFilter struct {
 	Initiator     string    `json:"initiator,omitempty"`
 	StartedBefore time.Time `json:"started_before,omitempty" format:"date-time"`
 	StartedAfter  time.Time `json:"started_after,omitempty" format:"date-time"`
-	Provider      string    `json:"provider,omitempty"`
+	ProviderID    uuid.UUID `json:"provider_id" format:"uuid"`
 	Model         string    `json:"model,omitempty"`
 	Client        string    `json:"client,omitempty"`
 	SessionID     string    `json:"session_id,omitempty"`
@@ -198,7 +198,7 @@ type AIBridgeListInterceptionsFilter struct {
 	Initiator     string    `json:"initiator,omitempty"`
 	StartedBefore time.Time `json:"started_before,omitempty" format:"date-time"`
 	StartedAfter  time.Time `json:"started_after,omitempty" format:"date-time"`
-	Provider      string    `json:"provider,omitempty"`
+	ProviderID    uuid.UUID `json:"provider_id" format:"uuid"`
 	Model         string    `json:"model,omitempty"`
 	Client        string    `json:"client,omitempty"`
 
@@ -221,8 +221,8 @@ func (f AIBridgeListInterceptionsFilter) asRequestOption() RequestOption {
 		if !f.StartedAfter.IsZero() {
 			params = append(params, fmt.Sprintf("started_after:%q", f.StartedAfter.Format(time.RFC3339Nano)))
 		}
-		if f.Provider != "" {
-			params = append(params, fmt.Sprintf("provider:%q", f.Provider))
+		if f.ProviderID != uuid.Nil {
+			params = append(params, fmt.Sprintf("provider_id:%q", f.ProviderID.String()))
 		}
 		if f.Model != "" {
 			params = append(params, fmt.Sprintf("model:%q", f.Model))
@@ -254,8 +254,8 @@ func (f AIBridgeListSessionsFilter) asRequestOption() RequestOption {
 		if !f.StartedAfter.IsZero() {
 			params = append(params, fmt.Sprintf("started_after:%q", f.StartedAfter.Format(time.RFC3339Nano)))
 		}
-		if f.Provider != "" {
-			params = append(params, fmt.Sprintf("provider:%q", f.Provider))
+		if f.ProviderID != uuid.Nil {
+			params = append(params, fmt.Sprintf("provider_id:%q", f.ProviderID.String()))
 		}
 		if f.Model != "" {
 			params = append(params, fmt.Sprintf("model:%q", f.Model))

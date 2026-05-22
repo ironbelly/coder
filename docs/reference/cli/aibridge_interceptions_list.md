@@ -41,7 +41,15 @@ Only return interceptions started after this time. Must be before 'started-befor
 |------|---------------------|
 | Type | <code>string</code> |
 
-Only return interceptions from this provider.
+Resolve the given AI provider name to its UUID via the API, then filter interceptions by that provider. Fails if no provider with this name exists. Prefer --provider-id for new scripts.
+
+### --provider-id
+
+|      |                     |
+|------|---------------------|
+| Type | <code>string</code> |
+
+Only return interceptions from the AI provider with this UUID.
 
 ### --model
 
