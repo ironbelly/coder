@@ -18,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 )
 
 type aibridgeTestFactory struct {
@@ -124,6 +125,46 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, modelRoute{})
 		require.ErrorContains(t, err, "concrete AI provider")
 	})
+}
+
+func TestAIBridgeComputerUseModelUsesRoute(t *testing.T) {
+	t.Parallel()
+
+	providerID := uuid.New()
+	apiKeyID := uuid.NewString()
+	factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		t.Fatal("computer use model construction must not send a request")
+		return nil, xerrors.New("unreachable")
+	})}
+	server := &Server{
+		aibridgeRoutingEnabled:   true,
+		aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+	}
+	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
+	provider := chattool.ComputerUseProviderOpenAI
+	modelProvider, modelName, ok := chattool.DefaultComputerUseModel(provider)
+	require.True(t, ok)
+
+	model, debugEnabled, resolvedProvider, resolvedModel, err := server.resolveComputerUseModel(
+		t.Context(),
+		chat,
+		chatprovider.ProviderAPIKeys{},
+		provider,
+		modelProvider,
+		modelName,
+		modelRoute{
+			AIProviderID:   providerID,
+			AIProviderType: database.AiProviderTypeOpenai,
+			APIKeyID:       apiKeyID,
+		},
+	)
+	require.NoError(t, err)
+	require.NotNil(t, model)
+	require.False(t, debugEnabled)
+	require.Equal(t, chattool.ComputerUseProviderOpenAI, resolvedProvider)
+	require.Equal(t, modelName, resolvedModel)
+	require.Equal(t, providerID, factory.providerID)
+	require.Equal(t, aibridge.SourceAgents, factory.source)
 }
 
 func TestAIBridgeDelegatedContextPropagation(t *testing.T) {

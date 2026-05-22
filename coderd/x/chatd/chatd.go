@@ -7797,7 +7797,7 @@ func (p *Server) runChat(
 	}
 
 	if isComputerUse {
-		computerUseProviderKeys, keyErr := p.resolveUserProviderAPIKeysForProviderType(ctx, chat.OwnerID, computerUseModelProvider)
+		computerUseProviderKeys, computerUseRoute, keyErr := p.resolveUserProviderAPIKeysAndRouteForProviderType(ctx, chat.OwnerID, computerUseModelProvider)
 		if keyErr != nil {
 			return result, xerrors.Errorf("resolve computer use provider API keys: %w", keyErr)
 		}
@@ -7811,6 +7811,7 @@ func (p *Server) runChat(
 			computerUseProvider,
 			computerUseModelProvider,
 			computerUseModelName,
+			computerUseRoute,
 		)
 		if cuErr != nil {
 			return result, cuErr
@@ -8676,9 +8677,18 @@ func (p *Server) resolveUserProviderAPIKeysForProviderType(
 	ownerID uuid.UUID,
 	providerType string,
 ) (chatprovider.ProviderAPIKeys, error) {
+	keys, _, err := p.resolveUserProviderAPIKeysAndRouteForProviderType(ctx, ownerID, providerType)
+	return keys, err
+}
+
+func (p *Server) resolveUserProviderAPIKeysAndRouteForProviderType(
+	ctx context.Context,
+	ownerID uuid.UUID,
+	providerType string,
+) (chatprovider.ProviderAPIKeys, modelRoute, error) {
 	providers, err := p.db.GetAIProviders(ctx, database.GetAIProvidersParams{})
 	if err != nil {
-		return chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get enabled AI providers: %w", err)
+		return chatprovider.ProviderAPIKeys{}, modelRoute{}, xerrors.Errorf("get enabled AI providers: %w", err)
 	}
 	normalizedProviderType := chatprovider.NormalizeProvider(providerType)
 	for _, provider := range providers {
@@ -8687,13 +8697,26 @@ func (p *Server) resolveUserProviderAPIKeysForProviderType(
 		}
 		keys, err := p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
 		if err != nil {
-			return chatprovider.ProviderAPIKeys{}, err
+			return chatprovider.ProviderAPIKeys{}, modelRoute{}, err
 		}
 		if userCanUseProviderKeys(keys, normalizedProviderType) {
-			return keys, nil
+			return keys, modelRoute{
+				AIProviderID:   provider.ID,
+				AIProviderType: provider.Type,
+			}, nil
 		}
 	}
-	return p.resolveUserProviderAPIKeys(ctx, ownerID, uuid.Nil)
+	if p.shouldRouteModelsThroughAIBridge() {
+		return chatprovider.ProviderAPIKeys{}, modelRoute{}, xerrors.Errorf(
+			"AI Gateway routing requires a usable AI provider for provider type %q",
+			providerType,
+		)
+	}
+	keys, err := p.resolveUserProviderAPIKeys(ctx, ownerID, uuid.Nil)
+	if err != nil {
+		return chatprovider.ProviderAPIKeys{}, modelRoute{}, err
+	}
+	return keys, modelRoute{}, nil
 }
 
 func (p *Server) resolveUserProviderAPIKeys(
