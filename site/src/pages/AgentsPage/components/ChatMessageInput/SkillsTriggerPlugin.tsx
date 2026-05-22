@@ -170,8 +170,11 @@ export const SkillsTriggerPlugin = ({
 			if (count === 0) {
 				return true;
 			}
-			const currentIndex = Math.max(0, selectedIndex);
-			onSelectedIndexChange((currentIndex + delta + count) % count);
+			if (selectedIndex < 0) {
+				onSelectedIndexChange(delta > 0 ? 0 : count - 1);
+				return true;
+			}
+			onSelectedIndexChange((selectedIndex + delta + count) % count);
 			return true;
 		},
 	);
@@ -181,7 +184,7 @@ export const SkillsTriggerPlugin = ({
 			return false;
 		}
 		event?.preventDefault();
-		const skill = skills[selectedIndex];
+		const skill = selectedIndex >= 0 ? skills[selectedIndex] : undefined;
 		if (skill) {
 			onSkillSelect(skill);
 		}
@@ -192,12 +195,11 @@ export const SkillsTriggerPlugin = ({
 		if (!open) {
 			return false;
 		}
-		const skill = skills[selectedIndex];
-		if (!skill) {
-			return false;
-		}
 		event?.preventDefault();
-		onSkillSelect(skill);
+		const skill = selectedIndex >= 0 ? skills[selectedIndex] : undefined;
+		if (skill) {
+			onSkillSelect(skill);
+		}
 		return true;
 	});
 

@@ -42,6 +42,8 @@ const mockWorkspaceSkills: TypesGen.WorkspaceSkillMetadata[] = [
 	},
 ];
 
+const loadPersonalSkillsEvent = "chat-message-input:load-personal-skills";
+
 const AsyncPersonalSkillsHarness = (
 	args: ComponentProps<typeof ChatMessageInput>,
 ) => {
@@ -50,8 +52,10 @@ const AsyncPersonalSkillsHarness = (
 	>([]);
 
 	useEffect(() => {
-		const timeout = setTimeout(() => setPersonalSkills(mockSkills), 500);
-		return () => clearTimeout(timeout);
+		const loadPersonalSkills = () => setPersonalSkills(mockSkills);
+		addEventListener(loadPersonalSkillsEvent, loadPersonalSkills);
+		return () =>
+			removeEventListener(loadPersonalSkillsEvent, loadPersonalSkills);
 	}, []);
 
 	return (
@@ -232,6 +236,8 @@ export const KeepsWorkspaceSelectionWhenPersonalSkillsArrive: Story = {
 	play: async ({ canvasElement }) => {
 		const editor = await typeInEditor(canvasElement, "/");
 		expect(await findVisibleText("/test-runner")).toBeDefined();
+		await userEvent.keyboard("{ArrowDown}");
+		dispatchEvent(new Event(loadPersonalSkillsEvent));
 		expect(await findVisibleText("/reviewer")).toBeDefined();
 		await userEvent.keyboard("{Enter}");
 		await waitFor(() => {
