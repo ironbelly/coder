@@ -2,6 +2,7 @@ package chatd
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"strings"
@@ -40,6 +41,12 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func aibridgeTestFactoryPointer(factory aibridge.TransportFactory) *atomic.Pointer[aibridge.TransportFactory] {
+	var ptr atomic.Pointer[aibridge.TransportFactory]
+	ptr.Store(&factory)
+	return &ptr
 }
 
 func TestAIBridgeProviderFormatMapping(t *testing.T) {
@@ -84,10 +91,10 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 	t.Run("FactoryError", func(t *testing.T) {
 		t.Parallel()
 		factory := &aibridgeTestFactory{err: xerrors.New("boom")}
-		var ptr atomic.Pointer[aibridge.TransportFactory]
-		var iface aibridge.TransportFactory = factory
-		ptr.Store(&iface)
-		server := &Server{aibridgeRoutingEnabled: true, aibridgeTransportFactory: &ptr}
+		server := &Server{
+			aibridgeRoutingEnabled:   true,
+			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+		}
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, route)
 		require.ErrorContains(t, err, "boom")
 	})
@@ -96,18 +103,16 @@ func TestAIBridgeRoutingFailClosed(t *testing.T) {
 		t.Parallel()
 		ctrl := gomock.NewController(t)
 		db := dbmock.NewMockStore(ctrl)
-		db.EXPECT().GetChatMessagesForPromptByChatID(gomock.Any(), chat.ID).Return([]database.ChatMessage{{
-			Role:       database.ChatMessageRoleUser,
-			Visibility: database.ChatMessageVisibilityBoth,
-		}}, nil)
+		db.EXPECT().GetLatestChatUserMessageAPIKeyID(gomock.Any(), chat.ID).Return(sql.NullString{}, nil)
 		factory := &aibridgeTestFactory{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			t.Fatal("transport must not be used without an API key ID")
 			return nil, xerrors.New("unreachable")
 		})}
-		var ptr atomic.Pointer[aibridge.TransportFactory]
-		var iface aibridge.TransportFactory = factory
-		ptr.Store(&iface)
-		server := &Server{db: db, aibridgeRoutingEnabled: true, aibridgeTransportFactory: &ptr}
+		server := &Server{
+			db:                       db,
+			aibridgeRoutingEnabled:   true,
+			aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+		}
 		missingKeyRoute := route
 		missingKeyRoute.APIKeyID = ""
 		_, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, missingKeyRoute)
@@ -138,10 +143,10 @@ func TestAIBridgeDelegatedHeaderEmission(t *testing.T) {
 			Request:    req,
 		}, nil
 	})}
-	var ptr atomic.Pointer[aibridge.TransportFactory]
-	var iface aibridge.TransportFactory = factory
-	ptr.Store(&iface)
-	server := &Server{aibridgeRoutingEnabled: true, aibridgeTransportFactory: &ptr}
+	server := &Server{
+		aibridgeRoutingEnabled:   true,
+		aibridgeTransportFactory: aibridgeTestFactoryPointer(factory),
+	}
 	chat := database.Chat{ID: uuid.New(), OwnerID: uuid.New()}
 
 	model, _, err := server.newModelFromConfig(t.Context(), chat, "openai", "gpt-4", chatprovider.ProviderAPIKeys{}, chatprovider.UserAgent(), nil, modelRoute{

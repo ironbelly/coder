@@ -2,6 +2,7 @@ package chatd
 
 import (
 	"context"
+	"database/sql"
 	"maps"
 	"net/http"
 
@@ -180,11 +181,17 @@ func cloneProviderAPIKeys(keys chatprovider.ProviderAPIKeys) chatprovider.Provid
 }
 
 func (p *Server) activeTurnAPIKeyID(ctx context.Context, chatID uuid.UUID) (string, error) {
-	messages, err := p.db.GetChatMessagesForPromptByChatID(ctx, chatID)
+	apiKeyID, err := p.db.GetLatestChatUserMessageAPIKeyID(ctx, chatID)
 	if err != nil {
-		return "", xerrors.Errorf("get chat messages for active turn API key ID: %w", err)
+		if xerrors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", xerrors.Errorf("get active turn API key ID: %w", err)
 	}
-	return activeTurnAPIKeyIDFromMessages(messages), nil
+	if !apiKeyID.Valid {
+		return "", nil
+	}
+	return apiKeyID.String, nil
 }
 
 func activeTurnAPIKeyIDFromMessages(messages []database.ChatMessage) string {

@@ -72,6 +72,32 @@ type shortTextCandidate struct {
 	lm       fantasy.LanguageModel
 }
 
+func (p *Server) preferredShortTextCandidates(
+	chat database.Chat,
+	keys chatprovider.ProviderAPIKeys,
+) []shortTextCandidate {
+	if p.shouldRouteModelsThroughAIBridge() {
+		return nil
+	}
+
+	candidates := make([]shortTextCandidate, 0, len(preferredTitleModels))
+	for _, candidate := range preferredTitleModels {
+		model, err := chatprovider.ModelFromConfig(
+			candidate.provider, candidate.model, keys, chatprovider.UserAgent(),
+			chatprovider.CoderHeaders(chat),
+			nil,
+		)
+		if err == nil {
+			candidates = append(candidates, shortTextCandidate{
+				provider: candidate.provider,
+				model:    candidate.model,
+				lm:       model,
+			})
+		}
+	}
+	return candidates
+}
+
 func selectPreferredConfiguredShortTextModelConfig(
 	configs []database.ChatModelConfig,
 ) (database.ChatModelConfig, bool) {
@@ -167,22 +193,7 @@ func (p *Server) maybeGenerateChatTitle(
 		// Build candidate list: preferred lightweight models first,
 		// then the user's chat model as last resort.
 		candidates = make([]shortTextCandidate, 0, len(preferredTitleModels)+1)
-		if !p.shouldRouteModelsThroughAIBridge() {
-			for _, c := range preferredTitleModels {
-				m, err := chatprovider.ModelFromConfig(
-					c.provider, c.model, keys, chatprovider.UserAgent(),
-					chatprovider.CoderHeaders(chat),
-					nil,
-				)
-				if err == nil {
-					candidates = append(candidates, shortTextCandidate{
-						provider: c.provider,
-						model:    c.model,
-						lm:       m,
-					})
-				}
-			}
-		}
+		candidates = append(candidates, p.preferredShortTextCandidates(chat, keys)...)
 		candidates = append(candidates, shortTextCandidate{
 			provider: fallbackProvider,
 			model:    fallbackModelName,
@@ -393,18 +404,8 @@ func (p *Server) prepareQuickgenDebugCandidate(
 		return ctx, candidate.lm, finishDebugRun
 	}
 
-	runCtx := chatdebug.ContextWithRun(
-		ctx,
-		&chatdebug.RunContext{
-			RunID:               run.ID,
-			ChatID:              chat.ID,
-			TriggerMessageID:    triggerMessageID,
-			HistoryTipMessageID: historyTipMessageID,
-			Kind:                kind,
-			Provider:            candidate.provider,
-			Model:               candidate.model,
-		},
-	)
+	runContext := chatdebugRunContext(run)
+	runCtx := chatdebug.ContextWithRun(ctx, &runContext)
 	finishDebugRun = func(runErr error) {
 		if finalizeErr := debugSvc.FinalizeRun(ctx, chatdebug.FinalizeRunParams{
 			RunID:       run.ID,
@@ -849,22 +850,7 @@ func (p *Server) generateTurnStatusLabel(
 		"\n\nAgent's latest message:\n" + assistantText
 
 	candidates := make([]shortTextCandidate, 0, len(preferredTitleModels)+1)
-	if !p.shouldRouteModelsThroughAIBridge() {
-		for _, c := range preferredTitleModels {
-			m, err := chatprovider.ModelFromConfig(
-				c.provider, c.model, keys, chatprovider.UserAgent(),
-				chatprovider.CoderHeaders(chat),
-				nil,
-			)
-			if err == nil {
-				candidates = append(candidates, shortTextCandidate{
-					provider: c.provider,
-					model:    c.model,
-					lm:       m,
-				})
-			}
-		}
-	}
+	candidates = append(candidates, p.preferredShortTextCandidates(chat, keys)...)
 	candidates = append(candidates, shortTextCandidate{
 		provider: fallbackProvider,
 		model:    fallbackModelName,
