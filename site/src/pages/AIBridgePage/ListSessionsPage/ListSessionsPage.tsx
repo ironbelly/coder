@@ -48,11 +48,11 @@ const AISessionListPage: FC = () => {
 	});
 
 	const providerMenu = useProviderFilterMenu({
-		value: filter.values.provider,
+		value: filter.values.provider_id,
 		onChange: (option) =>
 			filter.update({
 				...filter.values,
-				provider: option?.value,
+				provider_id: option?.value,
 			}),
 	});
 
