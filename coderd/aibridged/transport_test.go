@@ -49,7 +49,7 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 		t.Parallel()
 
 		providerID := uuid.New()
-		apiKeyID := "delegated" + "-api-key-id"
+		apiKeyID := uuid.NewString()
 		gotSource := make(chan aibridge.Source, 1)
 		gotProviderID := make(chan uuid.UUID, 1)
 		gotAPIKeyID := make(chan string, 1)

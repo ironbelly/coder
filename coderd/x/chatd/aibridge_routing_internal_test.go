@@ -130,7 +130,7 @@ func TestAIBridgeDelegatedContextPropagation(t *testing.T) {
 	t.Parallel()
 
 	providerID := uuid.New()
-	apiKeyID := "delegated" + "-key-id"
+	apiKeyID := uuid.NewString()
 	type seenRequest struct {
 		apiKeyID        string
 		ok              bool
