@@ -765,6 +765,10 @@ chat:
   # opt-in settings.
   # (default: false, type: bool)
   debugLoggingEnabled: false
+  # Route chat model requests through AI Gateway. When disabled, chatd calls
+  # providers directly.
+  # (default: true, type: bool)
+  aiGatewayRoutingEnabled: true
 aibridge:
   # Deprecated: use --ai-gateway-enabled or CODER_AI_GATEWAY_ENABLED instead.
   # Whether to start an in-memory aibridged instance.

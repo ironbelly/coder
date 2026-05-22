@@ -20,6 +20,10 @@ const HeaderCoderToken = "X-Coder-AI-Governance-Token" //nolint:gosec // This is
 // request forwarded to aibridged for cross-service log correlation.
 const HeaderCoderRequestID = "X-Coder-AI-Governance-Request-Id"
 
+// HeaderCoderDelegatedKeyID carries the Coder API key ID that initiated
+// the chatd turn when chatd routes a provider request through AI Gateway.
+const HeaderCoderDelegatedKeyID = "X-Coder-AI-Governance-Delegated-Key-Id"
+
 // Copilot provider.
 const (
 	ProviderCopilotBusiness   = "copilot-business"

@@ -92,6 +92,7 @@ func (p *Server) resolveComputerUseModel(
 		providerKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
+		modelRoute{},
 	)
 	if err != nil {
 		return nil, false, "", "", xerrors.Errorf(

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -69,6 +68,7 @@ var preferredTitleModels = []struct {
 type shortTextCandidate struct {
 	provider string
 	model    string
+	route    modelRoute
 	lm       fantasy.LanguageModel
 }
 
@@ -167,18 +167,20 @@ func (p *Server) maybeGenerateChatTitle(
 		// Build candidate list: preferred lightweight models first,
 		// then the user's chat model as last resort.
 		candidates = make([]shortTextCandidate, 0, len(preferredTitleModels)+1)
-		for _, c := range preferredTitleModels {
-			m, err := chatprovider.ModelFromConfig(
-				c.provider, c.model, keys, chatprovider.UserAgent(),
-				chatprovider.CoderHeaders(chat),
-				nil,
-			)
-			if err == nil {
-				candidates = append(candidates, shortTextCandidate{
-					provider: c.provider,
-					model:    c.model,
-					lm:       m,
-				})
+		if !p.shouldRouteModelsThroughAIBridge() {
+			for _, c := range preferredTitleModels {
+				m, err := chatprovider.ModelFromConfig(
+					c.provider, c.model, keys, chatprovider.UserAgent(),
+					chatprovider.CoderHeaders(chat),
+					nil,
+				)
+				if err == nil {
+					candidates = append(candidates, shortTextCandidate{
+						provider: c.provider,
+						model:    c.model,
+						lm:       m,
+					})
+				}
 			}
 		}
 		candidates = append(candidates, shortTextCandidate{
@@ -218,7 +220,7 @@ func (p *Server) maybeGenerateChatTitle(
 			candidateKeys = overrideKeys
 		}
 		if debugEnabled {
-			candidateCtx, candidateModel, finishDebugRun = prepareQuickgenDebugCandidate(
+			candidateCtx, candidateModel, finishDebugRun = p.prepareQuickgenDebugCandidate(
 				titleCtx,
 				chat,
 				candidateKeys,
@@ -293,31 +295,27 @@ func (p *Server) maybeGenerateChatTitle(
 	}
 }
 
-func newQuickgenDebugModel(
+func (p *Server) newQuickgenDebugModel(
+	ctx context.Context,
 	chat database.Chat,
 	keys chatprovider.ProviderAPIKeys,
 	debugSvc *chatdebug.Service,
 	provider string,
 	model string,
+	route modelRoute,
 ) (fantasy.LanguageModel, error) {
-	httpClient := &http.Client{Transport: &chatdebug.RecordingTransport{}}
-	debugModel, err := chatprovider.ModelFromConfig(
+	debugModel, _, err := p.newModelFromConfig(
+		ctx,
+		chat,
 		provider,
 		model,
 		keys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		httpClient,
+		route,
 	)
 	if err != nil {
 		return nil, err
-	}
-	if debugModel == nil {
-		return nil, xerrors.Errorf(
-			"create model for %s/%s returned nil",
-			provider,
-			model,
-		)
 	}
 
 	return chatdebug.WrapModel(debugModel, debugSvc, chatdebug.RecorderOptions{
@@ -328,7 +326,7 @@ func newQuickgenDebugModel(
 	}), nil
 }
 
-func prepareQuickgenDebugCandidate(
+func (p *Server) prepareQuickgenDebugCandidate(
 	ctx context.Context,
 	chat database.Chat,
 	keys chatprovider.ProviderAPIKeys,
@@ -345,12 +343,14 @@ func prepareQuickgenDebugCandidate(
 		return ctx, candidate.lm, finishDebugRun
 	}
 
-	debugModel, err := newQuickgenDebugModel(
+	debugModel, err := p.newQuickgenDebugModel(
+		ctx,
 		chat,
 		keys,
 		debugSvc,
 		candidate.provider,
 		candidate.model,
+		candidate.route,
 	)
 	if err != nil {
 		logger.Warn(ctx, "failed to build short-text debug model",
@@ -824,7 +824,7 @@ const turnStatusLabelPrompt = "You write compact chat status labels for a sideba
 // message text. It follows the same candidate-selection strategy
 // as title generation: try preferred lightweight models first, then
 // fall back to the provided model. Returns "" on any failure.
-func generateTurnStatusLabel(
+func (p *Server) generateTurnStatusLabel(
 	ctx context.Context,
 	chat database.Chat,
 	status database.ChatStatus,
@@ -849,18 +849,20 @@ func generateTurnStatusLabel(
 		"\n\nAgent's latest message:\n" + assistantText
 
 	candidates := make([]shortTextCandidate, 0, len(preferredTitleModels)+1)
-	for _, c := range preferredTitleModels {
-		m, err := chatprovider.ModelFromConfig(
-			c.provider, c.model, keys, chatprovider.UserAgent(),
-			chatprovider.CoderHeaders(chat),
-			nil,
-		)
-		if err == nil {
-			candidates = append(candidates, shortTextCandidate{
-				provider: c.provider,
-				model:    c.model,
-				lm:       m,
-			})
+	if !p.shouldRouteModelsThroughAIBridge() {
+		for _, c := range preferredTitleModels {
+			m, err := chatprovider.ModelFromConfig(
+				c.provider, c.model, keys, chatprovider.UserAgent(),
+				chatprovider.CoderHeaders(chat),
+				nil,
+			)
+			if err == nil {
+				candidates = append(candidates, shortTextCandidate{
+					provider: c.provider,
+					model:    c.model,
+					lm:       m,
+				})
+			}
 		}
 	}
 	candidates = append(candidates, shortTextCandidate{
@@ -876,7 +878,7 @@ func generateTurnStatusLabel(
 		candidateModel := candidate.lm
 		finishDebugRun := func(error) {}
 		if debugEnabled {
-			candidateCtx, candidateModel, finishDebugRun = prepareQuickgenDebugCandidate(
+			candidateCtx, candidateModel, finishDebugRun = p.prepareQuickgenDebugCandidate(
 				labelCtx,
 				chat,
 				keys,

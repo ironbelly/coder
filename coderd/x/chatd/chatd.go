@@ -29,6 +29,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -254,6 +255,9 @@ type Server struct {
 	metrics      *chatloop.Metrics
 	recordingSem chan struct{}
 
+	aibridgeTransportFactory *atomic.Pointer[aibridge.TransportFactory]
+	aibridgeRoutingEnabled   bool
+
 	// Configuration
 	pendingChatAcquireInterval time.Duration
 	maxChatsPerAcquire         int32
@@ -337,7 +341,7 @@ func isAdvisorGuidanceMessage(msg fantasy.Message) bool {
 	return strings.TrimSpace(text.Text) == strings.TrimSpace(chatadvisor.ParentGuidanceBlock)
 }
 
-func (p *Server) resolveAdvisorModelOverride(
+func (p *Server) resolveAdvisorModelOverrideStrict(
 	ctx context.Context,
 	chat database.Chat,
 	advisorCfg codersdk.AdvisorConfig,
@@ -345,9 +349,9 @@ func (p *Server) resolveAdvisorModelOverride(
 	fallbackCallConfig codersdk.ChatModelCallConfig,
 	providerKeys chatprovider.ProviderAPIKeys,
 	logger slog.Logger,
-) (fantasy.LanguageModel, codersdk.ChatModelCallConfig) {
+) (fantasy.LanguageModel, codersdk.ChatModelCallConfig, error) {
 	if advisorCfg.ModelConfigID == uuid.Nil {
-		return fallbackModel, fallbackCallConfig
+		return fallbackModel, fallbackCallConfig, nil
 	}
 
 	// Re-read the override instead of using the cache so disabled models
@@ -363,7 +367,7 @@ func (p *Server) resolveAdvisorModelOverride(
 				"advisor model config is disabled or unavailable, continuing with chat model",
 				slog.F("model_config_id", advisorCfg.ModelConfigID),
 			)
-			return fallbackModel, fallbackCallConfig
+			return fallbackModel, fallbackCallConfig, nil
 		}
 		logger.Warn(
 			ctx,
@@ -371,7 +375,7 @@ func (p *Server) resolveAdvisorModelOverride(
 			slog.F("model_config_id", advisorCfg.ModelConfigID),
 			slog.Error(err),
 		)
-		return fallbackModel, fallbackCallConfig
+		return fallbackModel, fallbackCallConfig, nil
 	}
 
 	overrideCallConfig := codersdk.ChatModelCallConfig{}
@@ -383,32 +387,50 @@ func (p *Server) resolveAdvisorModelOverride(
 				slog.F("model_config_id", advisorCfg.ModelConfigID),
 				slog.Error(err),
 			)
-			return fallbackModel, fallbackCallConfig
+			return fallbackModel, fallbackCallConfig, nil
 		}
 	}
 
-	overrideModel, err := chatprovider.ModelFromConfig(
-		overrideConfig.Provider,
+	providerHint, route, err := p.modelRouteForConfig(ctx, overrideConfig)
+	if err != nil {
+		if p.shouldRouteModelsThroughAIBridge() && overrideConfig.AIProviderID.Valid {
+			return nil, codersdk.ChatModelCallConfig{}, xerrors.Errorf("resolve advisor override route: %w", err)
+		}
+		logger.Warn(
+			ctx,
+			"failed to resolve advisor override route, continuing with chat model",
+			slog.F("model_config_id", advisorCfg.ModelConfigID),
+			slog.Error(err),
+		)
+		return fallbackModel, fallbackCallConfig, nil
+	}
+	overrideModel, _, err := p.newModelFromConfig(
+		ctx,
+		chat,
+		providerHint,
 		overrideConfig.Model,
 		providerKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		nil,
+		route,
 	)
 	if err != nil {
+		if p.shouldRouteModelsThroughAIBridge() && overrideConfig.AIProviderID.Valid {
+			return nil, codersdk.ChatModelCallConfig{}, xerrors.Errorf("create advisor override model: %w", err)
+		}
 		logger.Warn(
 			ctx,
 			"failed to create advisor override model, continuing with chat model",
 			slog.F("model_config_id", advisorCfg.ModelConfigID),
 			slog.Error(err),
 		)
-		return fallbackModel, fallbackCallConfig
+		return fallbackModel, fallbackCallConfig, nil
 	}
 
-	return overrideModel, overrideCallConfig
+	return overrideModel, overrideCallConfig, nil
 }
 
-func (p *Server) newAdvisorRuntime(
+func (p *Server) resolveAdvisorModelOverride(
 	ctx context.Context,
 	chat database.Chat,
 	advisorCfg codersdk.AdvisorConfig,
@@ -416,8 +438,8 @@ func (p *Server) newAdvisorRuntime(
 	fallbackCallConfig codersdk.ChatModelCallConfig,
 	providerKeys chatprovider.ProviderAPIKeys,
 	logger slog.Logger,
-) *chatadvisor.Runtime {
-	advisorModel, advisorCallConfig := p.resolveAdvisorModelOverride(
+) (fantasy.LanguageModel, codersdk.ChatModelCallConfig) {
+	model, cfg, err := p.resolveAdvisorModelOverrideStrict(
 		ctx,
 		chat,
 		advisorCfg,
@@ -426,6 +448,34 @@ func (p *Server) newAdvisorRuntime(
 		providerKeys,
 		logger,
 	)
+	if err != nil {
+		logger.Warn(ctx, "failed to resolve advisor model override, continuing with chat model", slog.Error(err))
+		return fallbackModel, fallbackCallConfig
+	}
+	return model, cfg
+}
+
+func (p *Server) newAdvisorRuntimeStrict(
+	ctx context.Context,
+	chat database.Chat,
+	advisorCfg codersdk.AdvisorConfig,
+	fallbackModel fantasy.LanguageModel,
+	fallbackCallConfig codersdk.ChatModelCallConfig,
+	providerKeys chatprovider.ProviderAPIKeys,
+	logger slog.Logger,
+) (*chatadvisor.Runtime, error) {
+	advisorModel, advisorCallConfig, err := p.resolveAdvisorModelOverrideStrict(
+		ctx,
+		chat,
+		advisorCfg,
+		fallbackModel,
+		fallbackCallConfig,
+		providerKeys,
+		logger,
+	)
+	if err != nil {
+		return nil, err
+	}
 
 	maxUsesPerRun := advisorCfg.MaxUsesPerRun
 	switch {
@@ -441,7 +491,7 @@ func (p *Server) newAdvisorRuntime(
 			"invalid advisor max uses per run, continuing without advisor",
 			slog.F("max_uses_per_run", maxUsesPerRun),
 		)
-		return nil
+		return nil, nil //nolint:nilnil // Nil runtime with nil error means advisor is skipped for this turn.
 	}
 
 	maxOutputTokens := advisorCfg.MaxOutputTokens
@@ -468,6 +518,31 @@ func (p *Server) newAdvisorRuntime(
 			"failed to create advisor runtime, continuing without advisor",
 			slog.Error(err),
 		)
+		return nil, nil //nolint:nilnil // Nil runtime with nil error means advisor is skipped for this turn.
+	}
+	return rt, nil
+}
+
+func (p *Server) newAdvisorRuntime(
+	ctx context.Context,
+	chat database.Chat,
+	advisorCfg codersdk.AdvisorConfig,
+	fallbackModel fantasy.LanguageModel,
+	fallbackCallConfig codersdk.ChatModelCallConfig,
+	providerKeys chatprovider.ProviderAPIKeys,
+	logger slog.Logger,
+) *chatadvisor.Runtime {
+	rt, err := p.newAdvisorRuntimeStrict(
+		ctx,
+		chat,
+		advisorCfg,
+		fallbackModel,
+		fallbackCallConfig,
+		providerKeys,
+		logger,
+	)
+	if err != nil {
+		logger.Warn(ctx, "failed to create advisor runtime, continuing without advisor", slog.Error(err))
 		return nil
 	}
 	return rt
@@ -3290,15 +3365,23 @@ func (p *Server) prepareManualTitleDebugRun(
 	titleModel := fallbackModel
 	finishDebugRun := func(error) {}
 
-	httpClient := &http.Client{Transport: &chatdebug.RecordingTransport{}}
-	debugModel, debugModelErr := chatprovider.ModelFromConfig(
-		modelConfig.Provider,
+	providerHint, route, routeErr := p.modelRouteForConfig(ctx, modelConfig)
+	if routeErr != nil {
+		providerHint = modelConfig.Provider
+	}
+	debugModel, _, debugModelErr := p.newModelFromConfig(
+		ctx,
+		chat,
+		providerHint,
 		modelConfig.Model,
 		keys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		httpClient,
+		route,
 	)
+	if routeErr != nil && debugModelErr == nil {
+		debugModelErr = routeErr
+	}
 	switch {
 	case debugModelErr != nil:
 		p.logger.Warn(ctx, "failed to create debug-aware manual title model",
@@ -3581,7 +3664,7 @@ func (p *Server) resolveManualTitleModel(
 		return p.resolveFallbackManualTitleModel(ctx, chat, keys)
 	}
 
-	providerHint, modelKeys, err := p.resolveModelConfigProviderHintAndKeys(ctx, chat.OwnerID, config, keys)
+	providerHint, modelKeys, route, err := p.resolveModelConfigProviderHintKeysAndRoute(ctx, chat.OwnerID, config, keys)
 	if err != nil {
 		p.logger.Debug(ctx, "manual title preferred model unavailable",
 			slog.F("chat_id", chat.ID),
@@ -3591,13 +3674,15 @@ func (p *Server) resolveManualTitleModel(
 		)
 		return p.resolveFallbackManualTitleModel(ctx, chat, keys)
 	}
-	model, err := chatprovider.ModelFromConfig(
+	model, _, err := p.newModelFromConfig(
+		ctx,
+		chat,
 		providerHint,
 		config.Model,
 		modelKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		nil,
+		route,
 	)
 	if err != nil {
 		p.logger.Debug(ctx, "manual title preferred model unavailable",
@@ -3624,17 +3709,19 @@ func (p *Server) resolveFallbackManualTitleModel(
 			err,
 		)
 	}
-	providerHint, modelKeys, err := p.resolveModelConfigProviderHintAndKeys(ctx, chat.OwnerID, config, keys)
+	providerHint, modelKeys, route, err := p.resolveModelConfigProviderHintKeysAndRoute(ctx, chat.OwnerID, config, keys)
 	if err != nil {
 		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, err
 	}
-	model, err := chatprovider.ModelFromConfig(
+	model, _, err := p.newModelFromConfig(
+		ctx,
+		chat,
 		providerHint,
 		config.Model,
 		modelKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		nil,
+		route,
 	)
 	if err != nil {
 		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, xerrors.Errorf(
@@ -4072,7 +4159,10 @@ type Config struct {
 	WebpushDispatcher              webpush.Dispatcher
 	UsageTracker                   *workspacestats.UsageTracker
 	Clock                          quartz.Clock
-	PrometheusRegistry             prometheus.Registerer
+	AIBridgeTransportFactory       *atomic.Pointer[aibridge.TransportFactory]
+	AIBridgeRoutingEnabled         bool
+
+	PrometheusRegistry prometheus.Registerer
 
 	// OIDCTokenSource resolves the calling user's OIDC access
 	// token for MCP servers configured with auth_type=user_oidc.
@@ -4159,6 +4249,8 @@ func New(cfg Config) *Server {
 			debugSvc.SetStaleAfter(inFlightChatStaleAfter * 3)
 			return debugSvc
 		},
+		aibridgeTransportFactory:   cfg.AIBridgeTransportFactory,
+		aibridgeRoutingEnabled:     cfg.AIBridgeRoutingEnabled,
 		pendingChatAcquireInterval: pendingChatAcquireInterval,
 		maxChatsPerAcquire:         maxChatsPerAcquire,
 		inFlightChatStaleAfter:     inFlightChatStaleAfter,
@@ -7075,7 +7167,8 @@ func (p *Server) runChat(
 	// registering the runtime there would inject guidance for a tool
 	// that is never exposed to the model.
 	if advisorCfg.Enabled && isRootChat && !isPlanModeTurn && !isExploreSubagent {
-		advisorRuntime = p.newAdvisorRuntime(
+		var advisorErr error
+		advisorRuntime, advisorErr = p.newAdvisorRuntimeStrict(
 			ctx,
 			chat,
 			advisorCfg,
@@ -7084,6 +7177,9 @@ func (p *Server) runChat(
 			providerKeys,
 			logger,
 		)
+		if advisorErr != nil {
+			return result, advisorErr
+		}
 	}
 
 	var advisorPromptSnapshot []fantasy.Message
@@ -8414,38 +8510,6 @@ func (p *Server) persistChatContextSummary(
 	return nil
 }
 
-func (p *Server) resolveModelConfigProviderHintAndKeys(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	modelConfig database.ChatModelConfig,
-	fallbackKeys chatprovider.ProviderAPIKeys,
-) (string, chatprovider.ProviderAPIKeys, error) {
-	providerHint := modelConfig.Provider
-	if !modelConfig.AIProviderID.Valid {
-		if !fallbackKeys.Empty() && userCanUseProviderKeys(fallbackKeys, providerHint) {
-			return providerHint, fallbackKeys, nil
-		}
-		keys, err := p.resolveUserProviderAPIKeys(ctx, ownerID, uuid.Nil)
-		if err != nil {
-			return "", chatprovider.ProviderAPIKeys{}, xerrors.Errorf("resolve provider API keys: %w", err)
-		}
-		return providerHint, keys, nil
-	}
-	//nolint:gocritic // Manual title generation needs chatd-scoped provider reads for user-owned chats.
-	provider, err := p.db.GetAIProviderByID(dbauthz.AsChatd(ctx), modelConfig.AIProviderID.UUID)
-	if err != nil {
-		return "", chatprovider.ProviderAPIKeys{}, xerrors.Errorf("get AI provider: %w", err)
-	}
-	if !provider.Enabled {
-		return "", chatprovider.ProviderAPIKeys{}, xerrors.Errorf("AI provider %s is disabled", provider.ID)
-	}
-	providerKeys, err := p.resolveUserProviderAPIKeysForProvider(ctx, ownerID, provider)
-	if err != nil {
-		return "", chatprovider.ProviderAPIKeys{}, xerrors.Errorf("resolve provider API keys: %w", err)
-	}
-	return string(provider.Type), providerKeys, nil
-}
-
 func (p *Server) resolveChatModel(
 	ctx context.Context,
 	chat database.Chat,
@@ -8467,23 +8531,9 @@ func (p *Server) resolveChatModel(
 		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", xerrors.Errorf("chat model config %s is disabled", dbConfig.ID)
 	}
 
-	providerHint := dbConfig.Provider
-	var keyErr error
-	if dbConfig.AIProviderID.Valid {
-		provider, err := p.db.GetAIProviderByID(ctx, dbConfig.AIProviderID.UUID)
-		if err != nil {
-			return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", xerrors.Errorf("get AI provider: %w", err)
-		}
-		if !provider.Enabled {
-			return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", xerrors.Errorf("AI provider %s is disabled", provider.ID)
-		}
-		providerHint = string(provider.Type)
-		keys, keyErr = p.resolveUserProviderAPIKeysForProvider(ctx, chat.OwnerID, provider)
-	} else {
-		keys, keyErr = p.resolveUserProviderAPIKeys(ctx, chat.OwnerID, uuid.Nil)
-	}
-	if keyErr != nil {
-		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", xerrors.Errorf("resolve provider API keys: %w", keyErr)
+	providerHint, keys, route, err := p.resolveModelConfigProviderHintKeysAndRoute(ctx, chat.OwnerID, dbConfig, chatprovider.ProviderAPIKeys{})
+	if err != nil {
+		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", err
 	}
 
 	resolvedProvider, resolvedModel, err = chatprovider.ResolveModelWithProviderHint(
@@ -8504,6 +8554,7 @@ func (p *Server) resolveChatModel(
 		keys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
+		route,
 	)
 	if err != nil {
 		return nil, database.ChatModelConfig{}, chatprovider.ProviderAPIKeys{}, false, "", "", xerrors.Errorf(
@@ -9558,7 +9609,7 @@ func (p *Server) generateFinalTurnStatusLabel(
 		return fallbackTurnStatusLabel(status)
 	}
 
-	statusLabel := generateTurnStatusLabel(
+	statusLabel := p.generateTurnStatusLabel(
 		ctx,
 		chat,
 		status,

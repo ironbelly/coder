@@ -38,16 +38,28 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	t.Run("NilProviderIDErrors", func(t *testing.T) {
+		t.Parallel()
+		f := aibridged.NewTransportFactory(http.NotFoundHandler())
+		_, err := f.TransportFor(uuid.Nil, aibridge.SourceAgents)
+		require.Error(t, err)
+	})
+
 	t.Run("AttachesSourceToContext", func(t *testing.T) {
 		t.Parallel()
 
-		got := make(chan aibridge.Source, 1)
+		providerID := uuid.New()
+		gotSource := make(chan aibridge.Source, 1)
+		gotProviderID := make(chan uuid.UUID, 1)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got <- aibridge.SourceFromContext(r.Context())
+			gotSource <- aibridge.SourceFromContext(r.Context())
+			id, ok := aibridge.ProviderIDFromContext(r.Context())
+			require.True(t, ok)
+			gotProviderID <- id
 			w.WriteHeader(http.StatusOK)
 		})
 
-		rt, err := aibridged.NewTransportFactory(handler).TransportFor(uuid.New(), aibridge.SourceAgents)
+		rt, err := aibridged.NewTransportFactory(handler).TransportFor(providerID, aibridge.SourceAgents)
 		require.NoError(t, err)
 
 		ctx := testutil.Context(t, testutil.WaitShort)
@@ -58,7 +70,8 @@ func TestTransportFactory_TransportFor(t *testing.T) {
 		require.NoError(t, err)
 		defer resp.Body.Close()
 
-		require.Equal(t, aibridge.SourceAgents, <-got)
+		require.Equal(t, aibridge.SourceAgents, <-gotSource)
+		require.Equal(t, providerID, <-gotProviderID)
 	})
 }
 

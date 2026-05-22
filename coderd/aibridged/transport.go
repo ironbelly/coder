@@ -28,20 +28,24 @@ type transportFactory struct {
 }
 
 // TransportFor returns an in-process [http.RoundTripper] that dispatches
-// requests through the aibridged handler. The source is attached to the
-// request context for downstream logging; routing does not depend on it.
-func (f *transportFactory) TransportFor(_ uuid.UUID, source aibridge.Source) (http.RoundTripper, error) {
+// requests through the aibridged handler. The source and provider ID are
+// attached to the request context for downstream routing and logging.
+func (f *transportFactory) TransportFor(providerID uuid.UUID, source aibridge.Source) (http.RoundTripper, error) {
+	if providerID == uuid.Nil {
+		return nil, xerrors.New("aibridged provider ID is required")
+	}
 	if f.handler == nil {
 		return nil, xerrors.New("aibridged handler not registered")
 	}
-	return &inMemoryRoundTripper{handler: f.handler, source: source}, nil
+	return &inMemoryRoundTripper{handler: f.handler, providerID: providerID, source: source}, nil
 }
 
 // inMemoryRoundTripper implements [http.RoundTripper] by invoking handler
 // in a goroutine and streaming its response back through an [io.Pipe].
 type inMemoryRoundTripper struct {
-	handler http.Handler
-	source  aibridge.Source
+	handler    http.Handler
+	providerID uuid.UUID
+	source     aibridge.Source
 }
 
 func (t *inMemoryRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -55,9 +59,11 @@ func (t *inMemoryRoundTripper) RoundTrip(req *http.Request) (*http.Response, err
 
 	// Cloning preserves caller-supplied headers and context but lets the
 	// handler operate on its own request value without surprising the caller
-	// if it mutates Headers or stores the request. The Source is attached to
-	// the served context so downstream handlers can log the call site.
-	served := req.Clone(aibridge.WithSource(req.Context(), t.source))
+	// if it mutates Headers or stores the request. The Source and provider ID
+	// are attached to the served context for downstream routing and logging.
+	servedCtx := aibridge.WithSource(req.Context(), t.source)
+	servedCtx = aibridge.WithProviderID(servedCtx, t.providerID)
+	served := req.Clone(servedCtx)
 
 	handlerDone := make(chan struct{})
 	go func() {

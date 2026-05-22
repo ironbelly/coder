@@ -31,6 +31,23 @@ func SourceFromContext(ctx context.Context) Source {
 	return src
 }
 
+type providerIDCtxKey struct{}
+
+// WithProviderID returns a copy of ctx carrying the concrete ai_providers row
+// that chatd selected for a routed model request.
+func WithProviderID(ctx context.Context, providerID uuid.UUID) context.Context {
+	return context.WithValue(ctx, providerIDCtxKey{}, providerID)
+}
+
+// ProviderIDFromContext returns the provider ID attached by [WithProviderID].
+func ProviderIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	providerID, ok := ctx.Value(providerIDCtxKey{}).(uuid.UUID)
+	if !ok || providerID == uuid.Nil {
+		return uuid.Nil, false
+	}
+	return providerID, true
+}
+
 // TransportFactory returns an [http.RoundTripper] that dispatches an aibridge
 // request in-process for a given ai_providers row.
 //

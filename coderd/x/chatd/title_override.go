@@ -90,25 +90,20 @@ func (p *Server) resolveTitleGenerationModelOverride(
 		return database.ChatModelConfig{}, nil, keys, false, nil
 	}
 
-	providerHint := modelConfig.Provider
-	if modelConfig.AIProviderID.Valid {
-		//nolint:gocritic // Title overrides need chatd-scoped provider reads for user-owned chats.
-		provider, err := p.db.GetAIProviderByID(dbauthz.AsChatd(ctx), modelConfig.AIProviderID.UUID)
-		if err != nil {
-			return database.ChatModelConfig{}, nil, chatprovider.ProviderAPIKeys{}, true, xerrors.Errorf("get AI provider for title generation override: %w", err)
-		}
-		if !provider.Enabled {
-			return database.ChatModelConfig{}, nil, chatprovider.ProviderAPIKeys{}, true, xerrors.Errorf("AI provider %s is disabled", modelConfig.AIProviderID.UUID)
-		}
-		providerHint = string(provider.Type)
+	//nolint:gocritic // Title overrides need chatd-scoped provider reads for user-owned chats.
+	providerHint, route, err := p.modelRouteForConfig(dbauthz.AsChatd(ctx), modelConfig)
+	if err != nil {
+		return database.ChatModelConfig{}, nil, chatprovider.ProviderAPIKeys{}, true, err
 	}
-	model, err := chatprovider.ModelFromConfig(
+	model, _, err := p.newModelFromConfig(
+		ctx,
+		chat,
 		providerHint,
 		modelConfig.Model,
 		overrideProviderKeys,
 		chatprovider.UserAgent(),
 		chatprovider.CoderHeaders(chat),
-		nil,
+		route,
 	)
 	if err != nil {
 		return database.ChatModelConfig{}, nil, chatprovider.ProviderAPIKeys{}, true, xerrors.Errorf(
