@@ -136,7 +136,6 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 	isChatsActive,
 	location,
 }) => {
-	const normalizedSearch = "";
 	const locationSearch = normalizeLocationSearch(location.search);
 	const setArchiveStatuses = (
 		nextArchiveStatuses: AgentSidebarFilters["archiveStatuses"],
@@ -155,7 +154,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 	const chatById = chatTree.chatById;
 	const visibleChatIDs = collectVisibleChatIDs({
 		chats,
-		search: normalizedSearch,
+		search: "",
 		tree: chatTree,
 	});
 	const visibleRootIDs = chatTree.rootIds.filter((chatID) =>
@@ -171,7 +170,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 		.filter((chat): chat is Chat => chat !== undefined && chat.pin_order === 0);
 	const hasAppliedResultFilters =
 		sidebarFilters.prStatuses.length > 0 ||
-		sidebarFilters.chatStatuses.length !== 2;
+		sidebarFilters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length;
 	const disablePinnedReordering = hasAppliedResultFilters;
 
 	// Local override for pinned order during drag. Applied
@@ -296,7 +295,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 		chatTree,
 		chatById,
 		visibleChatIDs,
-		normalizedSearch,
+		normalizedSearch: "",
 		expandedById,
 		modelOptions,
 		modelConfigs,

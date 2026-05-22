@@ -490,11 +490,17 @@ describe("chatMatchesInfiniteChatsFilters", () => {
 			chatMatchesInfiniteChatsFilters(activeChat, { archived: true }),
 		).toBe(false);
 		expect(
+			chatMatchesInfiniteChatsFilters(activeChat, { archived: "all" }),
+		).toBe(true);
+		expect(
 			chatMatchesInfiniteChatsFilters(archivedChat, { archived: true }),
 		).toBe(true);
 		expect(
 			chatMatchesInfiniteChatsFilters(archivedChat, { archived: false }),
 		).toBe(false);
+		expect(
+			chatMatchesInfiniteChatsFilters(archivedChat, { archived: "all" }),
+		).toBe(true);
 	});
 
 	it("matches unread and read root chat status filters", () => {
@@ -515,29 +521,70 @@ describe("chatMatchesInfiniteChatsFilters", () => {
 		).toBe(false);
 	});
 
-	it("matches draft PR status filters", () => {
-		const draftChat = makeChat("draft", {
-			diff_status: {
-				chat_id: "draft",
-				url: "https://example.com/pr/1",
-				pull_request_state: "open",
-				pull_request_title: "Draft PR",
-				pull_request_draft: true,
-				changes_requested: false,
-				additions: 1,
-				deletions: 2,
-				changed_files: 3,
-				refreshed_at: "2025-01-01T00:00:00.000Z",
-				stale_at: "2025-01-01T01:00:00.000Z",
-			},
+	it.each([
+		{
+			name: "draft",
+			diffStatus: { pull_request_state: "open", pull_request_draft: true },
+			matches: ["draft"],
+			doesNotMatch: ["open", "merged", "closed"],
+		},
+		{
+			name: "open",
+			diffStatus: { pull_request_state: "open", pull_request_draft: false },
+			matches: ["open"],
+			doesNotMatch: ["draft", "merged", "closed"],
+		},
+		{
+			name: "merged",
+			diffStatus: { pull_request_state: "merged", pull_request_draft: false },
+			matches: ["merged"],
+			doesNotMatch: ["draft", "open", "closed"],
+		},
+		{
+			name: "closed",
+			diffStatus: { pull_request_state: "closed", pull_request_draft: false },
+			matches: ["closed"],
+			doesNotMatch: ["draft", "open", "merged"],
+		},
+		{
+			name: "no PR",
+			diffStatus: undefined,
+			matches: [],
+			doesNotMatch: ["draft", "open", "merged", "closed"],
+		},
+	] as const)("matches $name PR status filters", ({
+		name,
+		diffStatus,
+		matches,
+		doesNotMatch,
+	}) => {
+		const chat = makeChat(name, {
+			diff_status: diffStatus
+				? {
+						chat_id: name,
+						url: `https://example.com/pr/${name}`,
+						pull_request_title: `${name} PR`,
+						changes_requested: false,
+						additions: 1,
+						deletions: 2,
+						changed_files: 3,
+						refreshed_at: "2025-01-01T00:00:00.000Z",
+						stale_at: "2025-01-01T01:00:00.000Z",
+						...diffStatus,
+					}
+				: undefined,
 		});
 
-		expect(
-			chatMatchesInfiniteChatsFilters(draftChat, { prStatuses: ["draft"] }),
-		).toBe(true);
-		expect(
-			chatMatchesInfiniteChatsFilters(draftChat, { prStatuses: ["open"] }),
-		).toBe(false);
+		for (const status of matches) {
+			expect(
+				chatMatchesInfiniteChatsFilters(chat, { prStatuses: [status] }),
+			).toBe(true);
+		}
+		for (const status of doesNotMatch) {
+			expect(
+				chatMatchesInfiniteChatsFilters(chat, { prStatuses: [status] }),
+			).toBe(false);
+		}
 	});
 });
 
@@ -1803,6 +1850,21 @@ describe("infiniteChats", () => {
 				limit: PAGE_LIMIT,
 				offset: 0,
 				q: "archived:true pr_status:draft,open,merged has_unread:true",
+			});
+		});
+
+		it("builds q for all archive statuses", async () => {
+			vi.mocked(API.experimental.getChats).mockResolvedValue([]);
+			const { queryFn } = infiniteChats({
+				archived: "all",
+			});
+
+			await queryFn({ pageParam: 0 });
+
+			expect(API.experimental.getChats).toHaveBeenCalledWith({
+				limit: PAGE_LIMIT,
+				offset: 0,
+				q: "archived:all",
 			});
 		});
 
