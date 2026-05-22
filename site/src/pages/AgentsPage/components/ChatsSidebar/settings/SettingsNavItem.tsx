@@ -20,6 +20,7 @@ type SettingsNavItemProps = {
 	| { to?: never; replace?: never; state?: never; onClick: () => void }
 );
 
+/** Structural layout classes shared by all sidebar nav items. Does not include color or state (hover/active/disabled) variants. */
 export const navItemBaseClassName =
 	"flex w-full items-center gap-2.5 rounded-md border-0 px-2.5 py-2 text-left text-sm cursor-pointer transition-colors no-underline";
 

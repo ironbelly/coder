@@ -778,6 +778,7 @@ export const SearchDialogKeyboardShortcut: Story = {
 		const searchButton = canvas.getByRole("button", { name: "Search chats" });
 
 		await expect(searchButton).toHaveTextContent("Search");
+		await expect(searchButton).toHaveTextContent("Ctrl");
 		await expect(searchButton).toHaveTextContent("K");
 
 		await userEvent.keyboard("{Control>}k{/Control}");

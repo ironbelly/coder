@@ -291,7 +291,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 			aria-hidden={isSettingsPanel}
 			inert={isSettingsPanel ? true : undefined}
 		>
-			<div className="hidden border-b border-border-default px-2 py-1.5 sm:flex sm:flex-col sm:gap-1">
+			<div className="hidden border-b border-border-default px-2 py-1.5 sm:flex sm:flex-col sm:gap-1" aria-label="Navigation">
 				<div className="flex items-center justify-between mb-2.5 ml-2.5">
 					<div className="flex items-center gap-2">
 						<NavLink to="/workspaces" className="inline-flex">
@@ -338,22 +338,24 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 					onClick={onBeforeNewAgent}
 					disabled={isCreating}
 				/>
-				<button
-					type="button"
-					aria-label="Search chats"
-					onClick={onOpenSearchDialog}
-					className={cn(
-						navItemBaseClassName,
-						"group bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary focus-visible:bg-surface-tertiary/50 focus-visible:text-content-primary",
-					)}
-				>
-					<SearchIcon className="h-4 w-4 shrink-0" />
-					<span className="min-w-0 flex-1">Search</span>
-					<KbdGroup className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-						<Kbd>{getOSKey()}</Kbd>
-						<Kbd>K</Kbd>
-					</KbdGroup>
-				</button>
+				{onOpenSearchDialog && (
+					<button
+							type="button"
+							aria-label="Search chats"
+							onClick={onOpenSearchDialog}
+						className={cn(
+								navItemBaseClassName,
+								"group bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary focus-visible:bg-surface-tertiary/50 focus-visible:text-content-primary",
+							)}
+					>
+							<SearchIcon className="h-4 w-4 shrink-0" />
+							<span className="min-w-0 flex-1">Search</span>
+						<KbdGroup className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+								<Kbd>{getOSKey()}</Kbd>
+								<Kbd>K</Kbd>
+							</KbdGroup>
+					</button>
+				)}
 			</div>
 			<div className="relative min-h-0 flex-1 flex flex-col">
 				<div className="mx-2 mt-4 mb-2">
@@ -361,10 +363,23 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 						<h2 className="m-0 text-sm font-normal leading-6 text-content-primary">
 							Chats
 						</h2>
-						<FilterDropdown
-							archivedFilter={archivedFilter}
-							onArchivedFilterChange={onArchivedFilterChange}
-						/>
+						<div className="flex items-center">
+							{onOpenSearchDialog && (
+									<Button
+										variant="subtle"
+									size="icon"
+									aria-label="Search chats"
+									onClick={onOpenSearchDialog}
+									className="h-7 w-7 sm:hidden"
+								>
+									<SearchIcon />
+								</Button>
+							)}
+							<FilterDropdown
+								archivedFilter={archivedFilter}
+								onArchivedFilterChange={onArchivedFilterChange}
+							/>
+						</div>
 					</div>
 				</div>
 				<ScrollArea
@@ -376,7 +391,7 @@ export const ChatsPanel: FC<ChatsPanelProps> = ({
 						"sm:[mask-image:none] sm:[-webkit-mask-image:none]",
 					)}
 				>
-					<div className="flex flex-col gap-2 px-2 pb-3">
+					<div className="flex flex-col gap-2 px-2 pb-3 pt-5">
 						{loadError ? (
 							<div className="space-y-3 px-1">
 								<ErrorAlert error={loadError} />
