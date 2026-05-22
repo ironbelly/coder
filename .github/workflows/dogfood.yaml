@@ -147,7 +147,10 @@ jobs:
           mise --version
 
       - name: Compute image SHAs
-        if: matrix.image-version != 'nix'
+        # Match the fork guard on the downstream consumers of these
+        # outputs: nothing reads `steps.shas.outputs.*` outside the
+        # base-push + mise-oci pipeline, which is gated below.
+        if: matrix.image-version != 'nix' && !github.event.pull_request.head.repo.fork
         id: shas
         env:
           IMAGE_VERSION: ${{ matrix.image-version }}

@@ -696,11 +696,11 @@ resource "coder_script" "install-deps" {
     # claude-code + codex. No --with-deps: base image ships chrome libs.
     # Two installs because @playwright/mcp bundles its own playwright-core
     # whose chromium revision is independent of site/'s @playwright/test;
-    # resolving playwright-core through --package=@playwright/mcp@latest
+    # resolving playwright-core through --package=@playwright/mcp@0.0.75
     # ensures we install the exact revision the MCP servers expect.
     # Browser revisions coexist under ~/.cache/ms-playwright/chromium-<rev>/.
     cd "${local.repo_dir}/site" && pnpm exec playwright install chromium
-    npx --yes --package=@playwright/mcp@latest playwright-core install --no-shell chromium
+    npx --yes --package=@playwright/mcp@0.0.75 playwright-core install --no-shell chromium
   EOT
 }
 
@@ -976,7 +976,7 @@ module "claude-code" {
       "mcpServers": {
         "playwright": {
           "command": "npx",
-          "args": ["--", "@playwright/mcp@latest", "--headless", "--isolated", "--no-sandbox"]
+          "args": ["--", "@playwright/mcp@0.0.75", "--headless", "--isolated", "--no-sandbox"]
         }
       }
     }
@@ -1007,7 +1007,7 @@ module "codex" {
   mcp               = <<-EOT
     [mcp_servers.playwright]
     command = "npx"
-    args = ["--", "@playwright/mcp@latest", "--headless", "--isolated", "--no-sandbox"]
+    args = ["--", "@playwright/mcp@0.0.75", "--headless", "--isolated", "--no-sandbox"]
     type = "stdio"
   EOT
 }
