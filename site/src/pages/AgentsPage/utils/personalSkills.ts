@@ -1,5 +1,3 @@
-import type * as TypesGen from "#/api/typesGenerated";
-
 export const PERSONAL_SKILL_MAX_SIZE_BYTES = 64 * 1024;
 const PERSONAL_SKILL_MAX_NAME_BYTES = 256;
 const PERSONAL_SKILL_MAX_DESCRIPTION_BYTES = 4096;
@@ -17,6 +15,7 @@ export type PersonalSkillFormValues = {
 type SkillSearchMetadata = {
 	name: string;
 	description: string;
+	triggerText?: string;
 };
 
 type RankedSkill<T extends SkillSearchMetadata> = {
@@ -51,8 +50,8 @@ export const isPersonalSkillTriggerToken = (token: string): boolean =>
 	/^\/\S*$/.test(token);
 
 /**
- * Filters skills by name and description. Matches are ranked by name prefix,
- * name substring, then description substring.
+ * Filters skills by name, trigger text, and description. Matches are ranked by
+ * name or trigger prefix, name or trigger substring, then description substring.
  */
 export const filterSkillsByQuery = <T extends SkillSearchMetadata>(
 	skills: readonly T[],
@@ -66,11 +65,20 @@ export const filterSkillsByQuery = <T extends SkillSearchMetadata>(
 	return skills
 		.map((skill, index): RankedSkill<T> => {
 			const name = skill.name.toLocaleLowerCase("en-US");
+			const triggerText = skill.triggerText
+				?.replace(/^\//, "")
+				.toLocaleLowerCase("en-US");
 			const description = skill.description.toLocaleLowerCase("en-US");
 			let rank = Number.POSITIVE_INFINITY;
-			if (name.startsWith(normalizedQuery)) {
+			if (
+				name.startsWith(normalizedQuery) ||
+				triggerText?.startsWith(normalizedQuery)
+			) {
 				rank = 0;
-			} else if (name.includes(normalizedQuery)) {
+			} else if (
+				name.includes(normalizedQuery) ||
+				triggerText?.includes(normalizedQuery)
+			) {
 				rank = 1;
 			} else if (description.includes(normalizedQuery)) {
 				rank = 2;
@@ -88,11 +96,6 @@ export const filterSkillsByQuery = <T extends SkillSearchMetadata>(
 		})
 		.map(({ skill }) => skill);
 };
-
-export const filterPersonalSkills = (
-	skills: readonly TypesGen.UserSkillMetadata[],
-	query: string,
-): TypesGen.UserSkillMetadata[] => filterSkillsByQuery(skills, query);
 
 class PersonalSkillMarkdownError extends Error {}
 
