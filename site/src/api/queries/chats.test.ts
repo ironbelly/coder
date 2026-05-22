@@ -1876,24 +1876,6 @@ describe("infiniteChats", () => {
 			expect(first).toEqual(second);
 		});
 
-		it("does not include groupBy in the query key", () => {
-			expect(
-				infiniteChats({
-					archived: false,
-					prStatuses: ["open"],
-					chatStatus: "unread",
-					groupBy: "date",
-				}).queryKey,
-			).toEqual(
-				infiniteChats({
-					archived: false,
-					prStatuses: ["open"],
-					chatStatus: "unread",
-					groupBy: "chat_status",
-				}).queryKey,
-			);
-		});
-
 		it("throws when pageParam is not a number", () => {
 			const { queryFn } = infiniteChats();
 			expect(() => queryFn({ pageParam: "bad" })).toThrow(

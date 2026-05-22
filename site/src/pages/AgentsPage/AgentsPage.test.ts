@@ -1,5 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as TypesGen from "#/api/typesGenerated";
+import {
+	type ChatFilterInvalidationPlan,
+	planChatFilterInvalidation,
+} from "./AgentsPage";
 import {
 	emptyInputStorageKey,
 	useEmptyStateDraft,
@@ -883,5 +888,84 @@ describe("useFileAttachments processResizes", () => {
 		// same as "uploading" and blocks dispatch.
 		expect(result.current.uploadStates.get(file)?.status).toBe("processing");
 		unmount();
+	});
+});
+
+const chatForFilterInvalidation = (
+	overrides: Partial<TypesGen.Chat> = {},
+): TypesGen.Chat =>
+	({
+		id: "chat-1",
+		archived: false,
+		parent_chat_id: null,
+		...overrides,
+	}) as TypesGen.Chat;
+
+describe(planChatFilterInvalidation.name, () => {
+	it.each<{
+		name: string;
+		updatedChat: TypesGen.Chat;
+		eventKind: TypesGen.ChatWatchEventKind;
+		activeChatId?: string;
+		filters?: Parameters<typeof planChatFilterInvalidation>[3];
+		expected: ChatFilterInvalidationPlan;
+	}>([
+		{
+			name: "plans PR-filter invalidation for root diff status changes",
+			updatedChat: chatForFilterInvalidation(),
+			eventKind: "diff_status_change",
+			filters: { archived: false, prStatuses: ["open"] },
+			expected: {
+				invalidatePRFilters: true,
+				chatStatusInvalidation: "none",
+			},
+		},
+		{
+			name: "plans read-filter invalidation for active status changes",
+			updatedChat: chatForFilterInvalidation(),
+			eventKind: "status_change",
+			activeChatId: "chat-1",
+			filters: { archived: false, chatStatus: "read" },
+			expected: {
+				invalidatePRFilters: false,
+				chatStatusInvalidation: "read",
+			},
+		},
+		{
+			name: "plans all chat-status invalidation for inactive status changes",
+			updatedChat: chatForFilterInvalidation(),
+			eventKind: "status_change",
+			activeChatId: "chat-2",
+			filters: { archived: false, chatStatus: "unread" },
+			expected: {
+				invalidatePRFilters: false,
+				chatStatusInvalidation: "all",
+			},
+		},
+		{
+			name: "excludes child chats",
+			updatedChat: chatForFilterInvalidation({ parent_chat_id: "parent-1" }),
+			eventKind: "diff_status_change",
+			filters: { archived: false, prStatuses: ["open"], chatStatus: "unread" },
+			expected: {
+				invalidatePRFilters: false,
+				chatStatusInvalidation: "none",
+			},
+		},
+		{
+			name: "excludes archive filter mismatches",
+			updatedChat: chatForFilterInvalidation({ archived: true }),
+			eventKind: "status_change",
+			activeChatId: "chat-2",
+			filters: { archived: false, chatStatus: "unread" },
+			expected: {
+				invalidatePRFilters: false,
+				chatStatusInvalidation: "none",
+			},
+		},
+	])("$name", ({ updatedChat, eventKind, activeChatId, filters, expected }) => {
+		expect(
+			planChatFilterInvalidation(updatedChat, eventKind, activeChatId, filters),
+		).toEqual(expected);
 	});
 });

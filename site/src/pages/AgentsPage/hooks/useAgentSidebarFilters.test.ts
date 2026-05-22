@@ -191,35 +191,6 @@ describe(useAgentSidebarFilters.name, () => {
 		expect(search.get("chat_status")).toEqual(null);
 	});
 
-	it("clearAll resets the URL to the canonical default", async () => {
-		const { result, getLocationSnapshot } = await renderHookWithAuth(
-			() => useAgentSidebarFilters(),
-			{
-				routingOptions: {
-					path: "/agents",
-					route:
-						"/agents?archived=archived&group_by=chat_status&pr_status=draft,merged&chat_status=unread",
-				},
-			},
-		);
-
-		act(() => {
-			result.current[2]();
-		});
-		await waitFor(() =>
-			expect(result.current[0]).toEqual({
-				archiveStatus: "active",
-				groupBy: "date",
-				prStatuses: [],
-				chatStatuses: ["unread", "read"],
-			}),
-		);
-
-		const snapshot = getLocationSnapshot();
-		expect(snapshot.pathname).toBe("/agents");
-		expect(snapshot.search.toString()).toBe("");
-	});
-
 	it("preserves unrelated search params when writing filters", async () => {
 		const { result, getLocationSnapshot } = await renderHookWithAuth(
 			() => useAgentSidebarFilters(),

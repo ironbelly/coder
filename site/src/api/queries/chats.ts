@@ -55,11 +55,6 @@ const chatListStatusSet = new Set<ChatListStatusFilter>(
 type InfiniteChatsCacheData = InfiniteData<TypesGen.Chat[]>;
 type ChatListCacheData = TypesGen.Chat[] | InfiniteChatsCacheData;
 
-type InfiniteChatsOptions = InfiniteChatsFilters &
-	Readonly<{
-		groupBy?: string;
-	}>;
-
 /** Shared ordering keeps URL serialization and query-key normalization aligned. */
 export const canonicalizeChatListPRStatuses = (
 	prStatuses: Iterable<unknown>,
@@ -89,7 +84,7 @@ const normalizeInfiniteChatsPRStatuses = (
 };
 
 const normalizeInfiniteChatsFilters = (
-	filters?: InfiniteChatsOptions | null,
+	filters?: InfiniteChatsFilters | null,
 ): InfiniteChatsFilters | undefined => {
 	const archived =
 		typeof filters?.archived === "boolean" ? filters.archived : undefined;
@@ -558,7 +553,7 @@ const getInfiniteChatsFiltersFromQueryKey = (
 	if (segment === undefined || typeof segment !== "object") {
 		return undefined;
 	}
-	return normalizeInfiniteChatsFilters(segment as InfiniteChatsOptions);
+	return normalizeInfiniteChatsFilters(segment as InfiniteChatsFilters);
 };
 
 /**
@@ -793,7 +788,7 @@ export const chatMatchesInfiniteChatsFilters = (
 	return true;
 };
 
-export const infiniteChats = (opts?: InfiniteChatsOptions) => {
+export const infiniteChats = (opts?: InfiniteChatsFilters) => {
 	const limit = DEFAULT_CHAT_PAGE_LIMIT;
 	const filters = normalizeInfiniteChatsFilters(opts);
 	const q = getInfiniteChatsQueryString(filters);

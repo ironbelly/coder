@@ -124,6 +124,48 @@ export const ClearAllResetsFilters: Story = {
 	},
 };
 
+export const KeepsOneChatStatusSelected: Story = {
+	args: {
+		filters: {
+			archiveStatus: "active",
+			groupBy: "date",
+			prStatuses: [],
+			chatStatuses: ["unread"],
+		} satisfies AgentSidebarFilters,
+		onFiltersChange: fn(),
+	},
+	play: async ({ args, canvasElement }) => {
+		const canvas = within(canvasElement);
+		const body = within(document.body);
+
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Filter agents" }),
+		);
+		const dialog = await body.findByRole("dialog", { name: "Filter agents" });
+		await userEvent.click(
+			within(dialog).getByRole("checkbox", { name: "Unread" }),
+		);
+
+		expect(
+			within(dialog).getByRole("checkbox", { name: "Unread" }),
+		).toBeChecked();
+		expect(
+			within(dialog).getByRole("checkbox", { name: "Read" }),
+		).not.toBeChecked();
+
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Apply" }),
+		);
+
+		await expect(args.onFiltersChange).toHaveBeenCalledWith({
+			archiveStatus: "active",
+			groupBy: "date",
+			prStatuses: [],
+			chatStatuses: ["unread"],
+		});
+	},
+};
+
 export const EscapeClosesPopover: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

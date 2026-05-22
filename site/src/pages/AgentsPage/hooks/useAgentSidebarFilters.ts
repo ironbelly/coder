@@ -29,7 +29,6 @@ export type AgentSidebarFilters = Readonly<{
 type UseAgentSidebarFiltersResult = readonly [
 	filters: AgentSidebarFilters,
 	setFilters: (next: AgentSidebarFilters) => void,
-	clearFilters: () => void,
 ];
 
 export const DEFAULT_AGENT_SIDEBAR_FILTERS: AgentSidebarFilters = {
@@ -172,16 +171,5 @@ export const useAgentSidebarFilters = (): UseAgentSidebarFiltersResult => {
 		);
 	};
 
-	const clearFilters = () => {
-		setSearchParams(
-			(prev) => {
-				const updated = new URLSearchParams(prev);
-				clearSidebarFilterParams(updated);
-				return updated;
-			},
-			{ replace: true },
-		);
-	};
-
-	return [filters, setFilters, clearFilters];
+	return [filters, setFilters];
 };

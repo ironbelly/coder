@@ -98,6 +98,31 @@ const shouldInvalidatePRFilters = (
 	return !chat.parent_chat_id && eventKind === "diff_status_change";
 };
 
+export type ChatFilterInvalidationPlan = Readonly<{
+	invalidatePRFilters: boolean;
+	chatStatusInvalidation: "none" | "read" | "all";
+}>;
+
+export const planChatFilterInvalidation = (
+	chat: TypesGen.Chat,
+	eventKind: TypesGen.ChatWatchEventKind,
+	activeChatId: string | undefined,
+	filters: InfiniteChatsFilters | undefined,
+): ChatFilterInvalidationPlan => {
+	if (!filterMatchesKnownArchiveState(filters, chat)) {
+		return { invalidatePRFilters: false, chatStatusInvalidation: "none" };
+	}
+
+	return {
+		invalidatePRFilters: shouldInvalidatePRFilters(chat, eventKind),
+		chatStatusInvalidation: shouldInvalidateChatStatusFilters(chat, eventKind)
+			? chat.id === activeChatId
+				? "read"
+				: "all"
+			: "none",
+	};
+};
+
 const AgentsPage: FC = () => {
 	useAgentsPWA();
 	const queryClient = useQueryClient();
@@ -659,37 +684,35 @@ const AgentsPage: FC = () => {
 							eventKind: chatEvent.kind,
 							activeChatId: activeChatIDRef.current,
 						});
-						if (shouldInvalidatePRFilters(updatedChat, chatEvent.kind)) {
-							void invalidateChatListQueriesWhere(queryClient, (filters) => {
-								if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
-									return false;
-								}
-								return (filters?.prStatuses?.length ?? 0) > 0;
-							});
-						}
+						void invalidateChatListQueriesWhere(queryClient, (filters) => {
+							const plan = planChatFilterInvalidation(
+								updatedChat,
+								chatEvent.kind,
+								activeChatIDRef.current,
+								filters,
+							);
+							return (
+								(plan.invalidatePRFilters &&
+									(filters?.prStatuses?.length ?? 0) > 0) ||
+								(plan.chatStatusInvalidation === "read" &&
+									filters?.chatStatus === "read") ||
+								(plan.chatStatusInvalidation === "all" &&
+									filters?.chatStatus !== undefined)
+							);
+						});
 						if (
-							shouldInvalidateChatStatusFilters(updatedChat, chatEvent.kind)
+							planChatFilterInvalidation(
+								updatedChat,
+								chatEvent.kind,
+								activeChatIDRef.current,
+								undefined,
+							).chatStatusInvalidation === "read"
 						) {
-							if (updatedChat.id === activeChatIDRef.current) {
-								removeChatFromChatStatusFilteredCaches(
-									queryClient,
-									updatedChat.id,
-									"unread",
-								);
-								void invalidateChatListQueriesWhere(queryClient, (filters) => {
-									if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
-										return false;
-									}
-									return filters?.chatStatus === "read";
-								});
-							} else {
-								void invalidateChatListQueriesWhere(queryClient, (filters) => {
-									if (!filterMatchesKnownArchiveState(filters, updatedChat)) {
-										return false;
-									}
-									return filters?.chatStatus !== undefined;
-								});
-							}
+							removeChatFromChatStatusFilteredCaches(
+								queryClient,
+								updatedChat.id,
+								"unread",
+							);
 						}
 					}
 				});
