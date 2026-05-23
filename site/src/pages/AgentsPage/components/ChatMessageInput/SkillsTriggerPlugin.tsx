@@ -205,11 +205,12 @@ export const SkillsTriggerPlugin = ({
 		if (!open) {
 			return false;
 		}
-		event?.preventDefault();
 		const skill = selectedIndex >= 0 ? skills[selectedIndex] : undefined;
-		if (skill) {
-			onSkillSelect(skill);
+		if (!skill) {
+			return false;
 		}
+		event?.preventDefault();
+		onSkillSelect(skill);
 		return true;
 	});
 
